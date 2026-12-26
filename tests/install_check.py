@@ -22,7 +22,7 @@ def rejected(fn):
 
 def main():
     with tempfile.TemporaryDirectory(prefix='sunroom-install-') as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         desktop, folder, old = (root / n for n in ('桌面 两个字', '独立安装 位置', '上一版 源码'))
         for path in (desktop, folder, old):
             path.mkdir()

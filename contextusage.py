@@ -171,8 +171,13 @@ class ContextUsage:
         path = Path(filename)
         if not path.name.startswith('rollout-') or not path.name.endswith('-' + chat + '.jsonl'):
             return None
-        roots = (home / 'sessions', home / 'archived_sessions')
-        if not any(path.is_relative_to(root) for root in roots):
+        # Windows may supply a short (8.3) CODEX_HOME and index that spelling.
+        # Accept either spelling before resolving, but require the final file to
+        # remain inside the canonical session tree in both cases.
+        folders = ('sessions', 'archived_sessions')
+        roots = tuple(home / name for name in folders)
+        aliases = tuple(self.home.absolute() / name for name in folders)
+        if '..' in path.parts or not any(path.is_relative_to(root) for root in roots + aliases):
             return None
         resolved = path.resolve(strict=True)
         if resolved.name == path.name and any(resolved.is_relative_to(root) for root in roots):

@@ -143,6 +143,21 @@ class ContextCheck(unittest.TestCase):
             self.reader.retain(set())
             self.assertEqual(self.reader.read(self.chat), expected)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows short names')
+    def test_short_home_in_index(self):
+        import ctypes
+        alias = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(self.home), alias, len(alias))
+        if not 0 < length < len(alias) or Path(alias.value) == self.home.resolve():
+            self.skipTest('8.3 names unavailable on this volume')
+        self.reader.home = Path(alias.value)
+        path = self.reader.home / 'sessions' / self.a.name
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute('UPDATE threads SET rollout_path=? WHERE id=?', (str(path), self.chat))
+            db.commit()
+        self.assertEqual(self.reader.read(self.chat), (32001, 100000))
+        self.assertEqual(self.reader.logs[self.chat].path, self.a.resolve())
+
     def test_mismatched_or_missing_index_never_uses_another_chat(self):
         self.assertIsNone(self.reader.read(str(uuid4())))
         self.assertIsNone(self.reader.read('invalid'))

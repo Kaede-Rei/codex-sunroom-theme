@@ -735,7 +735,7 @@ window.cancelAnimationFrame=clearTimeout;
 
 def main(edge):
     with tempfile.TemporaryDirectory(prefix='sunroom-offline-', ignore_cleanup_errors=True) as tmp:
-        path = Path(tmp) / '全新环境 有空格'
+        path = Path(tmp).resolve() / '全新环境 有空格'
         path.mkdir()
         manifest = json.loads((SOURCE / 'runtime.json').read_bytes())
         for name in manifest['files']:

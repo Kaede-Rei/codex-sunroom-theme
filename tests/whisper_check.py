@@ -85,7 +85,7 @@ assert not relay.worker.is_alive() and not sender.is_alive()
 
 def main():
     with tempfile.TemporaryDirectory(prefix='sunroom-whisper-') as temp:
-        path = Path(temp)
+        path = Path(temp).resolve()
         for name in ('whisper.py','chatrelay.py','chatmute.py','fontprefs.py','guide.txt'):
             shutil.copyfile(SOURCE / name, path / name)
         prefs = path / 'fonts.v1.json'
