@@ -20,7 +20,11 @@ button:disabled{opacity:.6;cursor:wait}
 .next{margin-left:auto;font-size:13px}
 #entry small{display:block;color:var(--muted);font-size:12px;font-weight:400}
 :host([data-place=sidebar]){
- flex:none;align-self:stretch;margin:6px 9px 9px;-webkit-app-region:no-drag;pointer-events:auto
+ /* Use inner space so the outer app's universal margin reset and a
+    full-width sidebar slot cannot push the button against the frame. */
+ box-sizing:border-box!important;flex:none;align-self:stretch;
+ width:100%!important;margin:0!important;padding:6px 10px 10px!important;
+ -webkit-app-region:no-drag;pointer-events:auto
 }
 #sun-quick{
  display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;line-height:20px;

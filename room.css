@@ -20,7 +20,11 @@
 :is([data-sun-composer],[data-sun-composer-footer]) [aria-hidden=true].absolute.pointer-events-none:is([class^="background-"],[class*=" background-"]):is(.bg-surface,.from-surface){
  background:transparent!important
 }
-/* In the anchored layout Codex paints the footer on the outer wrapper's pseudo-elements. */
+/* The anchored footer paints a surface-colored band starting halfway down.
+   Current shells use a CSS module and sometimes nest the scroll footer. Keep
+   the native anchors, menus and hit targets intact. */
+[data-sun-room] :is([class^="footer-"],[class*=" footer-"]):has([data-thread-composer-backdrop]):has([data-sun-composer])::before,
+[data-sun-room] :is([class^="footer-"],[class*=" footer-"]):has([data-thread-composer-backdrop]):has([data-sun-composer])::after,
 [data-sun-room] .absolute.pointer-events-none:has(> [data-sun-composer-footer] [data-sun-composer])::before,
 [data-sun-room] .absolute.pointer-events-none:has(> [data-sun-composer-footer] [data-sun-composer])::after{
  background:none!important
@@ -33,7 +37,11 @@
 [data-app-shell-main-surface] > [data-sun-wallpaper]{z-index:-1!important}
 /* The stage is clipped to the chat. Keep an opaque matching underlay in the
    divider gutters and rounded corners without stretching artwork over a side pane. */
+[data-app-shell-workspace]:has(> [data-app-shell-surface-backing] > [data-sun-wallpaper]){
+ background-color:var(--sun-header)!important
+}
 [data-app-shell-surface-backing]:has(> [data-sun-wallpaper]){
+ border-color:transparent!important;box-shadow:none!important;
  background:linear-gradient(132deg,#f1f7ff 0%,#fcfaff 50%,#f1effc 100%)!important
 }
 [data-app-shell-surface-backing]:has(> [data-sun-wallpaper])::after{
@@ -53,6 +61,16 @@
 }
 [data-sun-room] .thread-scroll-container[data-mcp-app-scroll-host]:not([class*="headerFade-"]){
  mask-image:linear-gradient(to bottom,transparent,#000 16px)
+}
+/* Feather the artwork only. Both sides meet at the titlebar color so the
+   same seam also works with a moving divider and in the night palette. */
+[data-sun-decor]::after{
+ content:"";position:absolute;inset:0;pointer-events:none;
+ background:
+  linear-gradient(to bottom,var(--sun-header),transparent min(92px,16%)),
+  linear-gradient(to right,var(--sun-header),transparent min(104px,16%)),
+  linear-gradient(to left,var(--sun-header),transparent min(58px,9%)),
+  linear-gradient(to top,color-mix(in srgb,var(--sun-header) 78%,transparent),transparent min(80px,14%))
 }
 [data-sun-decor] canvas{position:absolute;display:block;pointer-events:none;max-width:none!important;max-height:none!important}
 [data-sun-background=off] .sun-atmosphere{display:none}
@@ -169,14 +187,34 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
  :is(a,blockquote,table):not(:is([role=alert],[role=status],[data-diff-view],[data-error],[data-terminal],[data-mcp-app-scroll-host]:not(.thread-scroll-container)) *){overflow-wrap:anywhere}
 [data-sun-room] :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],[data-turn-key] .markdown)
  a:not(:is([role=alert],[role=status],[data-diff-view],[data-error],[data-terminal],[data-mcp-app-scroll-host]:not(.thread-scroll-container)) *){color:var(--sun-link)}
-[data-sun-room] :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],[data-turn-key] .markdown)
- table:not(:is([role=alert],[role=status],[data-diff-view],[data-error],[data-terminal],[data-mcp-app-scroll-host]:not(.thread-scroll-container)) *){background-color:var(--sun-table)}
+/* Native Markdown leaves the first column flush with surrounding prose.
+   Inset only the cells, preserving the scroller and native column sizing. */
+[data-sun-room] :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],[data-turn-key] .markdown,[data-final-response] .markdown)
+ table:not(:is([role=alert],[role=status],[role=dialog],dialog,[data-diff],[data-diff-view],[data-error],[data-terminal],[data-markdown-file-preview],[contenteditable=true],.monaco-editor,.cm-editor,[data-mcp-app-scroll-host]:not(.thread-scroll-container)) *){
+ --sun-cell-edge:clamp(10px,1.25vw,16px);
+ background-color:var(--sun-table);border-radius:12px;border-collapse:separate;border-spacing:0;
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sun-code-line) 55%,transparent);
+ & > :is(thead,tbody,tfoot) > tr > :is(th,td){
+  padding-block:9px;padding-inline:clamp(6px,1vw,12px);
+  &:first-child{padding-inline-start:var(--sun-cell-edge)}
+  &:last-child{padding-inline-end:var(--sun-cell-edge)}
+ }
+ & > thead > tr > th{padding-block:11px;color:var(--sun-accent)}
+ & > tbody:last-child > tr:last-child > td{padding-bottom:12px}
+}
 [data-sun-room] :is([data-user-message-bubble],[data-conversation-bubble] .bubble,[data-message-author-role=user] [class*="bubble" i]){
  color:var(--sun-ink);background:var(--sun-bubble)!important;border:1px solid var(--sun-bubble-line);border-radius:18px
 }
 [data-sun-room] :where(.markdown,[data-message-author-role],[data-markdown-text-style=assistant-message],[data-turn-key]) pre:not(:is([role=alert],[data-error],[data-terminal],.xterm,.monaco-editor,.cm-editor,[data-diff],[data-diff-view],[class*="diff-view" i],[data-mcp-app-scroll-host]:not(.thread-scroll-container)) *){
  background:linear-gradient(138deg,var(--sun-code-top),var(--sun-code-bottom))!important;
  border-radius:13px;box-shadow:0 0 0 1px var(--sun-code-line)
+}
+/* Plain Markdown fallbacks lack the native rich code/quote container. */
+[data-sun-room] :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],[data-turn-key] .markdown)
+ :is(pre,blockquote):not([class],:is([role=dialog],dialog,[role=alert],[role=status],[data-terminal],[data-error],.xterm,.monaco-editor,.cm-editor,[data-diff],[data-diff-view],[class*="diff-view" i],[data-mcp-app-scroll-host]:not(.thread-scroll-container),[class*="CodeBlock-"],[data-code-block],[contenteditable=true]) *){
+ box-sizing:border-box;
+ &:is(pre){padding:12px 15px;max-width:100%;overflow-x:auto}
+ &:is(blockquote){padding-inline-start:1em;padding-block:4px}
 }
 [data-sun-room] :where([role=dialog],dialog,[role=menu],[role=tooltip],[role=listbox],[data-terminal],[data-app-shell-trailing-sidebar]){
  background-color:var(--color-surface-elevated,var(--sun-overlay))
@@ -202,10 +240,17 @@ html[data-sun-scene=night]{--sun-nav:#cddcfa,#e6eafb 47%,#d6cef3;--sun-selected:
   background-color:var(--sun-header)!important
  }
 }
-html[data-sun-active] :is([data-sun-sidebar],[data-sun-sidebar] [data-sidebar-navigation-root],[data-app-navigation-rail]){
- background:linear-gradient(162deg,var(--sun-nav))!important;
+html[data-sun-active]:not([data-sun-native-sidebar]) [data-app-shell-frame]:has([data-sun-sidebar]){
+ --app-shell-sidebar-divider:transparent
+}
+html[data-sun-active] :is([data-sun-sidebar],[data-app-navigation-rail]){
+ background:
+  linear-gradient(to bottom,var(--sun-header),transparent min(92px,16%)),
+  linear-gradient(to left,var(--sun-header),transparent min(66px,28%)),
+  linear-gradient(162deg,var(--sun-nav))!important;
  --app-shell-sidebar-docked-background:transparent
 }
+html[data-sun-active] [data-sun-sidebar] [data-sidebar-navigation-root]{background:transparent!important}
 html[data-sun-active] :is([data-sun-sidebar],[data-sun-sidebar] [data-sidebar-navigation-root],[data-app-navigation-rail]) :is([aria-current=page],[data-sidebar-destination][aria-selected=true],[role=treeitem][aria-selected=true]){
  background:linear-gradient(110deg,var(--sun-selected))!important;box-shadow:inset 0 0 0 1px #9cadd75e;border-radius:11px
 }

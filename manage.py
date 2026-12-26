@@ -1,6 +1,8 @@
 """Install Sunroom without modifying Codex, its config or the original entry."""
 import argparse
 from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import msvcrt
@@ -191,6 +193,39 @@ public static class SunroomShortcut {
         return path.read_bytes()
 
 
+class _ShellFileInfo(ctypes.Structure):
+    _fields_ = [('icon', wintypes.HICON), ('index', ctypes.c_int), ('attributes', wintypes.DWORD),
+                ('location', ctypes.c_wchar * 260), ('type_name', ctypes.c_wchar * 80)]
+
+
+def refresh_shortcut(shortcut, icon, *, created=False):
+    """Requery this link after the installer has atomically published its icon."""
+    # Explorer can retain a generic page even after the shortcut points to a valid
+    # ICO. Update only this image and link, never flush global icon associations.
+    shell = ctypes.windll.shell32
+    initialized = ctypes.windll.ole32.CoInitialize(None) >= 0
+    try:
+        path_flags = 0x0005 | 0x2000  # SHCNF_PATHW | SHCNF_FLUSHNOWAIT
+        if icon is not None:
+            info = _ShellFileInfo()
+            query = shell.SHGetFileInfoW
+            query.restype = ctypes.c_size_t
+            args = (str(shortcut), 0, ctypes.byref(info), ctypes.sizeof(info))
+            # SHGFI_ICONLOCATION and SHGFI_SYSICONINDEX return distinct indices.
+            # Avoid updating the generic file icon if extraction failed.
+            if (query(*args, 0x1000) and Path(info.location) == icon and info.index == 0
+                    and query(*args, 0x4000) and info.index > 0):
+                shell.SHUpdateImageW(str(icon), 0, 0, info.index)
+        # SHCNE_CREATE / SHCNE_UPDATEITEM. Repeat installs also repair stale views.
+        shell.SHChangeNotify(0x0002 if created else 0x2000, path_flags, str(shortcut), None)
+    except (OSError, AttributeError):
+        # The transaction is already committed. A shell notification is advisory.
+        print('快捷方式已保存。如图标未更新，请在桌面按 F5 刷新。', file=sys.stderr)
+    finally:
+        if initialized:
+            ctypes.windll.ole32.CoUninitialize()
+
+
 def shortcut_changes(path, before, destination, after):
     if path == destination:
         return [(path, before, after)]
@@ -278,6 +313,8 @@ class Installation:
             state = pack(dict(format=1, version=meta['version'], files=files, shortcut=SHORTCUT,
                               link=digest(new_link), backup=identifier, pythonw=pythonw))
             apply(changes + [(self.state_path, raw, state)] + links, write)
+            refresh_shortcut(self.link, self.folder / ICON if ICON in files else None,
+                             created=link is None or link_path != self.link)
 
     def rollback(self, write=replace):
         with self.locked():
@@ -312,6 +349,9 @@ class Installation:
             links = shortcut_changes(link_path, link, restored_path, restored_link)
             old_state = pack({**original, 'link': digest(restored_link)})
             apply(changes + [(self.state_path, raw, old_state)] + links, write)
+            if restored_link is not None:
+                refresh_shortcut(restored_path, self.folder / ICON if ICON in previous else None,
+                                 created=restored_path != link_path)
 
     def remove(self, uninstall=False):
         with self.locked():

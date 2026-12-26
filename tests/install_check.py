@@ -1,4 +1,6 @@
 """Test real shortcut creation and failure recovery in a disposable installation."""
+import ctypes
+from ctypes import wintypes
 import json
 from pathlib import Path
 import shutil
@@ -9,7 +11,8 @@ from unittest.mock import patch
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 import fontprefs
-from manage import ICON, LEGACY_SHORTCUT, STATE, Installation, SHORTCUT, digest, pack, replace
+from manage import (ICON, LEGACY_SHORTCUT, STATE, Installation, SHORTCUT, _ShellFileInfo,
+                    digest, pack, refresh_shortcut, replace)
 
 
 def rejected(fn):
@@ -18,6 +21,24 @@ def rejected(fn):
     except (ValueError, OSError):
         return
     raise AssertionError('Unsafe operation succeeded')
+
+
+def check_icon(shortcut, expected):
+    # A UTF-16 path in the .lnk alone does not prove that the Shell can use it.
+    info = _ShellFileInfo()
+    init = ctypes.windll.ole32.CoInitialize(None) >= 0
+    try:
+        assert ctypes.windll.shell32.SHGetFileInfoW(str(shortcut), 0, ctypes.byref(info),
+                                                    ctypes.sizeof(info), 0x1000)
+        assert Path(info.location) == expected and info.index == 0
+        for size in (16, 32, 48, 96, 256):
+            icon = wintypes.HICON()
+            assert ctypes.windll.user32.PrivateExtractIconsW(info.location, info.index, size, size,
+                                                             ctypes.byref(icon), None, 1, 0) == 1
+            assert icon and ctypes.windll.user32.DestroyIcon(icon)
+    finally:
+        if init:
+            ctypes.windll.ole32.CoUninitialize()
 
 
 def main():
@@ -99,7 +120,10 @@ def main():
             assert not blocked.exists() and (folder / 'room.css').read_bytes() == old_css
             assert legacy_shortcut.read_bytes() == old_shortcut and not shortcut.exists()
             assert prefs.read_bytes() == original
-        install.install()
+        with patch('manage.refresh_shortcut', wraps=refresh_shortcut) as refresh:
+            install.install()
+            refresh.assert_called_once_with(shortcut, folder / ICON, created=True)
+        check_icon(shortcut, folder / ICON)
         new_shortcut = shortcut.read_bytes()
         assert not legacy_shortcut.exists()
         # The link must preserve the Unicode install path, including the Chinese folder name.
@@ -108,7 +132,14 @@ def main():
         for text in (str(folder), args):
             data = text.encode('utf-16-le')
             assert (len(data)//2).to_bytes(2, 'little') + data in new_shortcut
-        install.install()
+        shell = ctypes.windll.shell32
+        with patch.object(shell, 'SHUpdateImageW', wraps=shell.SHUpdateImageW) as update, \
+             patch.object(shell, 'SHChangeNotify', wraps=shell.SHChangeNotify) as notify:
+            install.install()
+            update.assert_called_once()
+            assert update.call_args.args[:3] == (str(folder / ICON), 0, 0)
+            assert update.call_args.args[3] > 0
+            notify.assert_called_once_with(0x2000, 0x2005, str(shortcut), None)
         assert all(digest((folder / n).read_bytes()) == h for n, h in current['files'].items())
         assert prefs.read_bytes() == original and shortcut.read_bytes() == new_shortcut
         for boundary in range(1, write_count + 1):
@@ -132,7 +163,7 @@ def main():
         assert not shortcut.exists() and prefs.read_bytes() == original
         assert not any((folder / n).exists() for n in current['files'])
         assert digest(chosen_art.read_bytes()) == art_digest
-        print(f'PASS first install, cloud icon, repeat, legacy name migration, {2 * write_count} induced failures, '
+        print(f'PASS first install, Shell icon extraction and refresh, repeat, legacy name migration, {2 * write_count} induced failures, '
               'rollback, removal, legacy preference and local art retention')
 
 

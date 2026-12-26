@@ -47,6 +47,7 @@ def rendering(root, edge):
     page = root / 'synthetic.html'
     fixture = '''<!doctype html><meta charset="utf-8"><title>合成聊天</title>
 <style>body{display:flex;height:100vh}aside{width:210px}main{width:72%;height:92vh}
+[data-sun-fonts][data-place=sidebar]{width:100%;margin:0;padding:0}
 article{padding:32px}footer{height:100px;width:82%;margin:90px auto}button{min-width:30px}
 .footer-A8ZvKV:has([data-thread-composer-backdrop] [data-composer-body])::before{content:"";background:linear-gradient(to bottom,transparent,white)}
 .footer-A8ZvKV:has([data-thread-composer-backdrop] [data-composer-body])::after{content:"";background-color:white}
@@ -475,6 +476,28 @@ window.cancelAnimationFrame=clearTimeout;
   throw Error('anchored composer footer covers the theme');
  if(getComputedStyle(document.querySelector('.thread-scroll-container')).maskImage==='none')throw Error('transcript top fade missing');
  if(getComputedStyle(footerFill.parentElement).backgroundImage==='none')throw Error('composer lost its own surface');
+ // CSS-module footers may omit both utility classes on the outer wrapper.
+ const footerClasses=footer.className;
+ footer.className='footer-A8ZvKV';
+ if(getComputedStyle(footer,'::before').backgroundImage!=='none'||getComputedStyle(footer,'::after').backgroundColor!=='rgba(0, 0, 0, 0)')
+  throw Error('native footer band visible without utility classes');
+ footer.className=footerClasses;
+ const probe=document.createElement('div');
+ probe.style.cssText='position:absolute;top:0;left:0;width:260px';
+ probe.innerHTML='<table><thead><tr><th>左</th><th>右</th></tr></thead><tbody><tr><td>一</td><td>二</td></tr></tbody></table>'+
+  '<blockquote>quote</blockquote><div data-diff-view><table><tbody><tr><td>diff</td></tr></tbody></table></div>';
+ reply.append(probe);
+ const inset=(el,side='paddingInlineStart')=>parseFloat(getComputedStyle(el)[side]);
+ for(const row of probe.firstElementChild.rows){
+  if(inset(row.cells[0])<10||inset(row.cells[1],'paddingInlineEnd')<10)throw Error('flush table edge');
+ }
+ if(inset(probe.querySelector('[data-diff-view] td'))>=10)throw Error('diff table restyled');
+ if(inset(reply.querySelector('pre'))<10||inset(probe.querySelector('blockquote'))<10)throw Error('flush Markdown block');
+ probe.remove();
+ const quickSlot=document.querySelector('aside [data-sun-fonts]');
+ const quickRect=quickSlot.shadowRoot.querySelector('#sun-quick').getBoundingClientRect(),slotRect=quickSlot.getBoundingClientRect();
+ if(Math.min(quickRect.left-slotRect.left,slotRect.right-quickRect.right,slotRect.bottom-quickRect.bottom)<8)
+  throw Error('sidebar button touches the window frame');
  // Replace one region at a time, as a new Codex build or page transition could.
  const sidebar=document.querySelector('aside.app-shell-left-panel');
  sidebar.firstElementChild.dataset.sidebarDestination='settings';
@@ -587,6 +610,9 @@ window.cancelAnimationFrame=clearTimeout;
  workspace.append(chat,toolbar);document.body.append(frame);
  document.dispatchEvent(new Event('visibilitychange'));
  const stage=backing.querySelector('[data-sun-decor]');
+ const feather=getComputedStyle(stage,'::after');
+ if(!feather.backgroundImage.includes('linear-gradient')||feather.pointerEvents!=='none')throw Error('wallpaper edge fade missing');
+ if(getComputedStyle(workspace).backgroundColor==='rgba(0, 0, 0, 0)')throw Error('unpainted workspace corners');
  if(!stage||stage.getBoundingClientRect().top!==rail.getBoundingClientRect().top)throw Error('workspace top misaligned with rail');
  if(getComputedStyle(backing).backgroundColor!=='rgba(0, 0, 0, 0)'||getComputedStyle(backing,'::after').boxShadow!=='none')
   throw Error('workspace border or exposed backing');
