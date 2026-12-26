@@ -1,4 +1,4 @@
-from transport import Pipes
+from transport import Pipes, quiet
 import fontprefs
 from contextusage import ContextUsage
 import base64,sys,time,json,os
@@ -6,7 +6,6 @@ from pathlib import Path
 from queue import Empty
 import sqlite3
 from uuid import UUID
-from chatrelay import ChatRelay, mute_for
 from urllib.parse import urlsplit
 here=Path(__file__).resolve().parent
 def mute_directory():return here
@@ -89,16 +88,37 @@ class Rooms:
   self.context_sent={}
   self.whisper_revision=1
   self.greeted=False
+  self.chat_report=None
   self.chat_relay=None
   self.chat_views={}
   self.closing={}
   self.latest={}
- def start_chats(self):
-  self.chat_relay=ChatRelay(here,mute_directory())
+ def start_chats(self,report=quiet):
+  # Only the desktop launcher opts in. A probe never opens a relay, even
+  # if this installation has saved an enabled preference.
+  self.chat_report=report
+  self._sync_relay()
+ def _sync_relay(self):
+  if self.chat_report is None:return
+  if self.values['whisperMode']=='off' or not (self.values['whisperWorking'] or self.values['whisperClosing']):
+   self._stop_relay()
+  elif self.chat_relay is None:
+   try:
+    from chatrelay import ChatRelay
+    self.chat_relay=ChatRelay(here,mute_directory())
+   except (OSError,ImportError,RuntimeError) as err:
+    # Retry on the next explicit policy change, never on every render tick.
+    self.chat_report('whisper-unavailable',kind=type(err).__name__,winerror=getattr(err,'winerror',None))
+ def _stop_relay(self):
+  relay,self.chat_relay=self.chat_relay,None
+  self.chat_views.clear();self.closing.clear();self.latest.clear()
+  if relay:relay.close()
  def close_chats(self):
+  self.chat_report=None
+  self._stop_relay()
   self.context_usage.close()
-  if self.chat_relay:self.chat_relay.close()
  def chat_mute(self,chat):
+  from chatrelay import mute_for
   return mute_for(self.chat_relay.mute_folder,chat)
  def dispatch_context(self,views):
   # One local read per visible thread, even with two windows on the same chat.
@@ -232,6 +252,7 @@ class Rooms:
   self.values=candidate
   self.warning=False
   self.revision+=1
+  if policy:self._sync_relay()
   return True
  def tick(self,target_infos=None):
   # During startup keep checking the verified frame while its document becomes ready.
@@ -306,6 +327,9 @@ class Rooms:
       if view.get('contextPending'):self.context_sent.pop(key,None)
       context_views[key]=(port,context_chat,view['epoch'])
      if self.chat_relay:mute_reply=self.sync_chat(key,port,result,view)
+   # An outstanding mute request with no matching live view must not
+   # receive a successful save response after the relay is disabled.
+   if result.get('muteRequest') is not None:mute_reply='conflict'
    request=result.pop('saveFonts',None)
    reply=None
    if request is not None:

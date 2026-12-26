@@ -20,7 +20,7 @@
   }
   return String(n);
  }
- let mode='off',language='',box=null,editor=null,epoch=null,value,frame=0;
+ let fields=[],mode='off',language='',box=null,editor=null,epoch=null,value,frame=0;
  const t=(zh,en)=>language==='en'?en:zh;
  function hide(){tip.remove()}
  function show(){
@@ -49,17 +49,23 @@
   const details=[];
   const hits=input>0&&cached!=null?+(100*cached/input).toFixed(1)+'%':'—';
   const speed=rate!=null?'≈'+rate+' t/s':'—';
-  put('input',t('输入','In'),stats?short(input):null);
-  put('output',t('输出','Out'),stats?short(output):null);
-  put('cache',t('缓存命中','Cache'),stats?hits:null);
-  put('rate',t('速率','Rate'),stats?speed:null);
-  slot.toggleAttribute('data-near-limit',ratio>=90);
+  const windowOn=fields.includes('window');
+  const metric=(key,name,text)=>put(key,name,stats&&fields.includes(key)?text:null);
+  metric('input',t('输入','In'),short(input));
+  metric('output',t('输出','Out'),short(output));
+  metric('cache',t('缓存命中','Cache'),hits);
+  metric('rate',t('速率','Rate'),speed);
+  slot.toggleAttribute('data-near-limit',windowOn&&ratio>=90);
   slot.toggleAttribute('data-unmeasured',!total);
   slot.toggleAttribute('data-stats',stats);
   slot.toggleAttribute('data-detailed',mode==='detailed');
-  ring.style.setProperty('--sun-used',ratio+'%');
+  ring.hidden=!windowOn;
+  ring.style.setProperty('--sun-used',windowOn?ratio+'%':'0%');
   let status;
-  if(total){
+  if(!windowOn&&Array.isArray(value)){
+   status=stats?null:t('暂无统计','No totals');
+   if(status)details.push(status);
+  }else if(total){
    const pct=Math.round(ratio)+'%';
    status=pct;
    details.push(title+' · '+pct,t('已用 ','Used ')+number.format(used)+' / '+number.format(total)+' tokens',
@@ -74,14 +80,17 @@
    status=t('待更新','Pending');
    details.push(title,t('正在等待 Codex 报告本轮用量','Waiting for Codex to report usage.'));
   }
-  put('window',t('上下文','Context'),status);
-  put('left','',total&&mode==='detailed'?t('剩余 '+short(total-used),short(total-used)+' left'):null);
-  if(stats){
+  put('window',windowOn?t('上下文','Context'):'',status);
+  put('left','',windowOn&&total&&mode==='detailed'?t('剩余 '+short(total-used),short(total-used)+' left'):null);
+  if(stats&&fields.some(k=>k!=='window')){
    const amount=n=>n==null?'—':number.format(n);
-   details.push(t('本会话累计','Thread totals'),
-    t('输入 ','Input ')+amount(input)+'  ·  '+t('输出 ','Output ')+amount(output),
-    t('缓存读取 ','Cached input ')+amount(cached)+'  ·  '+hits,
-    t('区间平均输出 ','Interval output ')+speed,
+   const totals=[];
+   if(fields.includes('input'))totals.push(t('输入 ','Input ')+amount(input));
+   if(fields.includes('output'))totals.push(t('输出 ','Output ')+amount(output));
+   if(totals.length||fields.includes('cache'))details.push(t('本会话累计','Thread totals'));
+   if(totals.length)details.push(totals.join('  ·  '));
+   if(fields.includes('cache'))details.push(t('缓存读取 ','Cached input ')+amount(cached)+'  ·  '+hits);
+   if(fields.includes('rate'))details.push(t('区间平均输出 ','Interval output ')+speed,
     t('按两次用量记录的时间差估算，含工具等待','Estimate between usage reports, including tool waits.'));
   }
   chip.setAttribute('aria-label',details.join(', '));tip.textContent=details.join('\n');
@@ -93,10 +102,19 @@
  function layout(){
   frame=0;
   if(!box?.isConnected||!editor?.isConnected||!slot.isConnected)return;
-  const available=slot.clientWidth;
-  let level=0;
-  slot.dataset.fit=String(level);
-  while(level<5&&chip.scrollWidth>available-2)slot.dataset.fit=String(++level);
+  const available=slot.clientWidth-2;
+  // Reconsider collapsed fields on each resize, independent of user choices.
+  slot.removeAttribute('data-short');
+  let visible=0;
+  for(const {group,count} of Object.values(groups)){
+   group.hidden=!count.textContent;
+   if(!group.hidden)visible++;
+  }
+  for(const key of ['left','rate','cache','labels','output','input']){
+   if(chip.scrollWidth<=available)break;
+   if(key==='labels'){slot.setAttribute('data-short','');continue}
+   if(visible>1&&!groups[key].group.hidden){groups[key].group.hidden=true;visible--}
+  }
   if(tip.isConnected)show();
  }
  function queue(){if(box&&!frame)frame=requestAnimationFrame(layout)}
@@ -106,9 +124,9 @@
   box=editor=epoch=null;value=undefined;
   hide();slot.remove();
  }
- function configure(next,lang){
-  if(mode===next&&language===lang)return;
-  mode=next;language=lang;slot.lang=tip.lang=lang;
+ function configure(next,lang,selected){
+  if(mode===next&&language===lang&&fields===selected)return;
+  fields=selected;mode=next;language=lang;slot.lang=tip.lang=lang;
   if(mode==='off')clear();
   else if(box){render();queue()}
  }

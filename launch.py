@@ -118,12 +118,7 @@ def theme(exe,probe=False,report=quiet):
   p.reply_deadline=time.monotonic()+(PROBE_READY_SECONDS if probe else LAUNCH_READY_SECONDS)
   report('assets')
   renderer=Rooms(p)
-  if not probe:
-   # The optional local relay may be locked or unavailable. Rooms can
-   # render the theme and context meter without a whisper connection.
-   try:renderer.start_chats()
-   except OSError as err:
-    report('whisper-unavailable',kind=type(err).__name__,winerror=getattr(err,'winerror',None))
+  if not probe:renderer.start_chats(report)
   report('theme-loading')
   while p.proc.poll() is None:
    try:
@@ -178,7 +173,7 @@ def theme(exe,probe=False,report=quiet):
     detail='已识别到可加载主题的页面，但主题未就绪' if renderer.saw_theme_page else '尚未发现可加载主题的页面'
     raise StartupError('已收到窗口列表，启动等待结束：'+detail)
    editing=any(isinstance(r,dict) and r.get('editing') for r in results)
-   fast=editing or renderer.context_usage.pending or renderer.chat_relay and renderer.values['whisperMode']!='off'
+   fast=editing or renderer.context_usage.pending or renderer.chat_relay is not None
    time.sleep(.2 if not loaded and time.monotonic()-started<6 else
               .25 if fast else .7 if probe or last=='waiting' else 1.2)
   if not loaded:

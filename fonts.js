@@ -16,6 +16,10 @@
   const render=()=>{node.nodeValue=source.replace(/@@label(\d+)@@/g,(_,i)=>t(...labels[i]))};
   bindings.push(render);render();
  }
+ const metrics=[
+  ['input','输入','Input','8.2M'],['output','输出','Output','91k'],['cache','缓存命中','Cache','94%'],
+  ['rate','速率','Rate','≈48 t/s'],['window','上下文','Context','32%']
+ ];
  const host=document.createElement('div'), sheet=document.createElement('style');
  host.setAttribute('data-sun-fonts','');host.lang=lang;
  sheet.id='sun-font-overrides';
@@ -59,10 +63,15 @@
  <label><input type="radio" name="context-display" value="compact">${label('统计条','Stats')}</label>
  <label><input type="radio" name="context-display" value="detailed">${label('含剩余量','With remaining')}</label>
  </div>
+ <div id="context-fields" role="group" aria-label="${label('显示字段','Visible fields')}">
+ ${metrics.map(([key,zh,en])=>'<label><input type="checkbox" value="'+key+'">'+label(zh,en)+'</label>').join('')}
+ </div>
  <div class="context-sample"><small>${label('示例','Preview')}</small>
  <span id="context-none">${label('输入框旁不显示用量','Hidden from the composer')}</span>
- <span id="context-example"><strong>${label('输入','In')} 8.2M　${label('输出','Out')} 91k　${label('缓存命中','Cache')} 94%</strong><i aria-hidden="true"></i><span>${label('上下文','Context')}</span><b>32%</b><span>32k / 100k</span><span>${label('剩余 68k','68k left')}</span></span></div>
- <small>${label('输入框下方显示本会话累计输入、输出、缓存命中和估算速率。悬停或聚焦可查看明细。','The bar below the composer shows thread totals, cache hits and estimated throughput. Hover or focus for details.')}</small>
+ <span id="context-example">
+ ${metrics.map(([key,zh,en,num])=>'<span data-preview="'+key+'">'+(key==='window'?'<i aria-hidden="true"></i>':'')+label(zh,en)+' <b>'+num+'</b></span>').join('')}
+ <span id="context-remaining">${label('剩余 68k','68k left')}</span></span></div>
+ <small>${label('至少保留一项，或选择「关闭」停用统计。窗口较窄时，悬停或聚焦可查看所选明细。','Keep at least one field, or choose Off to stop tracking. Hover or focus to see selected fields in narrow windows.')}</small>
  </section>
  <div class="appearance">
  <label>${label('图标风格','Icon style')}<select id="icon-style"><option value="sunroom">${label('云窗','Cloud Window')}</option><option value="native">${label('原生','Codex')}</option></select></label>
@@ -268,9 +277,10 @@
  connectButton.onclick=e=>{
   if(!e.isTrusted||!dlg.open||test||!privateOutput||sample||study)return;
   let reason='';
-  if(!chatId||chatId!==editChat||!connected)reason=['请从 Codex 或 ChatGPT Work 中已有回复的本地项目聊天打开设置。云端聊天和 Dot 无法连接。','Open settings from a local Codex or ChatGPT Work project with a reply. Cloud chats and Dot cannot connect.'];
-  else if(pending||muteDirty||Object.keys(baseline).some(k=>draft[k]!==baseline[k]))reason=['请先保存本页的更改，再连接并测试。','Save your changes before connecting and testing.'];
-  else if(saved.whisperMode==='off'||!saved.whisperClosing||muted)reason=['请开启悄悄话和「回答后说一句」，关闭本次聊天静音后保存。','Turn on whispers and “Whisper after a reply”, unmute this chat, then save.'];
+  if(pending||muteDirty||Object.keys(baseline).some(k=>draft[k]!==baseline[k]))reason=['请先保存本页的更改，再连接并测试','Save your changes before connecting and testing'];
+  else if(saved.whisperMode==='off'||!saved.whisperClosing)reason=['请先开启悄悄话和「回答后说一句」并保存','Enable whispers and “Whisper after a reply”, then save'];
+  else if(!chatId||chatId!==editChat||!connected)reason=['请从 Codex 或 ChatGPT Work 中已有回复的本地项目聊天打开设置。云端聊天和 Dot 无法连接。','Open settings from a local Codex or ChatGPT Work project with a reply. Cloud chats and Dot cannot connect.'];
+  else if(muted)reason=['请取消当前聊天静音并保存','Unmute this chat, then save'];
   else reason=testComposer(chatId);
   if(reason){finishTest(reason);return}
   const digits=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'零一二三四五六七八九'[n%10]).join('');
@@ -334,9 +344,10 @@
   }else{
    const wanted=saved.whisperMode!=='off';
    let status=t('当前偏好为关闭','Whispers are off.');
-   if(enabled!==wanted)status=t('更改尚未保存','You have unsaved changes.');
+   if(whisperFields.some(key=>draft[key]!==baseline[key]))status=t('更改尚未保存','You have unsaved changes.');
    else if(wanted){
-    if(!connected)status=t('已保存开启偏好 · 桌面传话未接通','Whispers are enabled. The desktop relay is disconnected.');
+    if(!draft.whisperWorking&&!draft.whisperClosing)status=t('两个阶段均已关闭，桌面传话已暂停','Both phases are off. The desktop relay is paused.');
+    else if(!connected)status=t('已保存开启偏好 · 桌面传话未接通','Whispers are enabled. The desktop relay is disconnected.');
     else if(!chatId)status=host.dataset.place==='appearance'
       ?t('这里可调整总开关。请从本地聊天内打开晴空之室设置来调整当前聊天。','You can turn whispers on or off here. To mute a single chat, open Sunroom settings from that chat.')
       :t('此窗口尚未确认当前本地聊天。可打开一条已有消息的本地聊天后重试。','Sunroom could not identify the current local chat. Open a local chat that already has a message and try again.');
@@ -349,7 +360,7 @@
   $('#whisper-enabled').disabled=!editable;
   $('#whisper-enabled').checked=enabled;
   for(const id of ['mode','working','closing'])$('#whisper-'+id).disabled=!editable||!enabled;
-  $('#whisper-muted').disabled=!(sample||connected&&chatId&&editChat===chatId)||!enabled;
+  $('#whisper-muted').disabled=!(sample||connected&&chatId&&editChat===chatId)||!enabled||(!draft.whisperWorking&&!draft.whisperClosing);
   $('#whisper-mode').value=enabled?draft.whisperMode:draft.whisperActivity;
   $('#whisper-working').checked=draft.whisperWorking;
   $('#whisper-closing').checked=draft.whisperClosing;
@@ -359,9 +370,9 @@
   if(draft.whisperMode!=='off')draft.whisperActivity=draft.whisperMode;
   draft.whisperMode=e.target.checked?draft.whisperActivity:'off';whisperControls()
  };
- $('#whisper-mode').onchange=e=>{draft.whisperActivity=draft.whisperMode=e.target.value};
- $('#whisper-working').onchange=e=>{draft.whisperWorking=e.target.checked};
- $('#whisper-closing').onchange=e=>{draft.whisperClosing=e.target.checked};
+ $('#whisper-mode').onchange=e=>{draft.whisperActivity=draft.whisperMode=e.target.value;whisperControls()};
+ $('#whisper-working').onchange=e=>{draft.whisperWorking=e.target.checked;whisperControls()};
+ $('#whisper-closing').onchange=e=>{draft.whisperClosing=e.target.checked;whisperControls()};
  $('#whisper-muted').onchange=e=>{muteDraft=e.target.checked;muteDirty=true};
  $('#icon-style').onchange=e=>{draft.iconStyle=e.target.value};
  function showScene(){
@@ -414,11 +425,31 @@
   for(const radio of $('#context-display').querySelectorAll('input'))radio.checked=radio.value===draft.contextDisplay;
   $('#context-none').hidden=draft.contextDisplay!=='off';
   $('#context-example').hidden=draft.contextDisplay==='off';
-  $('#context-example').classList.toggle('compact',draft.contextDisplay==='compact');
+  $('#context-fields').hidden=draft.contextDisplay==='off';
+  $('#context-remaining').hidden=draft.contextDisplay!=='detailed'||!draft.contextFields.includes('window');
+  for(const input of $('#context-fields').querySelectorAll('input')){
+   input.checked=draft.contextFields.includes(input.value);
+   input.disabled=input.checked&&draft.contextFields.length===1;
+   $('#context-example [data-preview='+input.value+']').hidden=!input.checked;
+  }
  }
- $('#context-display').onchange=e=>{draft.contextDisplay=e.target.value;contextControls()};
+ function chooseFields(fields){
+  // Never mutate arrays shared by the saved snapshot or a second open panel.
+  draft.contextFields=fields.join()===baseline.contextFields.join()?baseline.contextFields:fields;
+ }
+ $('#context-fields').onchange=()=>{
+  chooseFields([...$('#context-fields').querySelectorAll('input:checked')].map(n=>n.value));
+  if(!draft.contextFields.includes('window')&&draft.contextDisplay==='detailed')draft.contextDisplay='compact';
+  contextControls()
+ };
+ $('#context-display').onchange=e=>{
+  draft.contextDisplay=e.target.value;
+  if(draft.contextDisplay==='detailed'&&!draft.contextFields.includes('window'))chooseFields([...draft.contextFields,'window']);
+  contextControls()
+ };
  $('#reset-room').onclick=()=>{
   draft.contextDisplay=defaults.contextDisplay;
+  chooseFields(defaults.contextFields);
   draft.scene=defaults.scene;draft.scenePalette=defaults.scenePalette;showScene();
   draft.backgroundLevel=defaults.backgroundLevel;draft.backgroundOpacity=defaults.backgroundOpacity;draft.inputFeedback=defaults.inputFeedback;
   draft.environmentMotion=defaults.environmentMotion;draft.windStrength=defaults.windStrength;preview();
@@ -572,7 +603,7 @@
  $('#language').onchange=e=>{draft.language=e.target.value;applyLanguage(draft.language)};
  function close(){
   mountPreview(false);
-  if(test?.phase==='connect')finishTest(t('已取消本次测试。','Test canceled.'));
+  if(test?.phase==='connect')finishTest(['已取消本次测试','Test canceled']);
   expandPreview(false);
   $('#scene-preview').width=$('#scene-preview').height=0;
   if(frame){dlg.append(panel);frame.remove();frame=null}
@@ -613,7 +644,7 @@
   if(pending)return;
   // Only submit changes. Another renderer can save different settings while this dialog is open.
   pending=Object.fromEntries(Object.keys(defaults).filter(k=>draft[k]!==baseline[k]).map(k=>[k,draft[k]]));error='';preview();
-  if(!sample&&connected&&muteDirty&&editChat===chatId)
+  if(!sample&&connected&&muteDirty&&editChat===chatId&&draft.whisperMode!=='off'&&(draft.whisperWorking||draft.whisperClosing))
    muteRequest={chat:editChat,revision:editRevision,muted:muteDraft};
   if(sample){
    const values={...saved,...pending};
@@ -627,6 +658,11 @@
  };
  function receive(values,bad,rev,reply){
   revision=rev;saved={...defaults,...values};warning=bad;
+  if(!sample&&!study&&(saved.whisperMode==='off'||(!saved.whisperWorking&&!saved.whisperClosing))){
+   // A re-enabled relay must send fresh policy before a mute or test can run.
+   finishTest('');connected=false;chatId=editChat='';chatRevision=editRevision=0;
+   muted=muteDraft=muteDirty=false;muteRequest=null;
+  }
   if(dlg.open&&reply==null){
    if(!whisperFields.some(k=>draft[k]!==baseline[k]))whisperBaseRevision=rev;
    for(const k of Object.keys(defaults))if(draft[k]===baseline[k])draft[k]=baseline[k]=saved[k];
@@ -646,8 +682,8 @@
   apply();
   onWhisper((sample||study||privateOutput)&&!muted?saved.whisperMode:'off',saved.whisperWorking,saved.whisperClosing);
   onIconStyle(saved.iconStyle);
-  onContext(saved.contextDisplay,resolveLanguage(saved.language));
-   onRoomStyle(saved.backgroundLevel,saved.backgroundOpacity,saved.inputFeedback,saved.characterMotion,saved.environmentMotion,saved.windStrength,saved.interaction,saved.followPointer,saved.scene,saved.scenePalette,saved.miniDragon,saved.miniDragonPosition,saved.miniDragonPercent);
+  onContext(saved.contextDisplay,resolveLanguage(saved.language),saved.contextFields);
+  onRoomStyle(saved.backgroundLevel,saved.backgroundOpacity,saved.inputFeedback,saved.characterMotion,saved.environmentMotion,saved.windStrength,saved.interaction,saved.followPointer,saved.scene,saved.scenePalette,saved.miniDragon,saved.miniDragonPosition,saved.miniDragonPercent);
   if(dlg.open)preview();
  }
  if(sample&&!study){
@@ -657,6 +693,9 @@
     (data.size===null||Number.isInteger(data.size)&&data.size>=12&&data.size<=24)&&
     (data.leading===null||typeof data.leading==='number'&&data.leading>=1.2&&data.leading<=2.4)&&
     (data.language===undefined||['auto','zh-CN','en'].includes(data.language))&&
+    (data.contextFields===undefined||Array.isArray(data.contextFields)&&data.contextFields.length>0&&
+     data.contextFields.length<=metrics.length&&data.contextFields.every(k=>defaults.contextFields.includes(k))&&
+     new Set(data.contextFields).size===data.contextFields.length)&&
     (data.contextDisplay===undefined||['off','compact','detailed'].includes(data.contextDisplay))&&
     (data.iconStyle===undefined||['sunroom','native'].includes(data.iconStyle))&&
     (data.backgroundLevel===undefined||['off','soft','standard','strong','custom'].includes(data.backgroundLevel))&&
@@ -706,7 +745,7 @@
  }
  function sync(){
   applyLanguage(dlg.open?draft.language:saved.language);
-  if(saved.language==='auto')onContext(saved.contextDisplay,resolveLanguage('auto'));
+  if(saved.language==='auto')onContext(saved.contextDisplay,resolveLanguage('auto'),saved.contextFields);
   const root=document.documentElement;
   host.toggleAttribute('dark',root.matches('[data-theme=dark],.dark,[data-color-mode=dark]')||getComputedStyle(root).colorScheme==='dark');
   frame?.contentDocument?.body.firstElementChild?.toggleAttribute('dark',host.hasAttribute('dark'));

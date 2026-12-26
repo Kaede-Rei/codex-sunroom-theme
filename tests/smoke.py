@@ -45,7 +45,7 @@ def rendering(root, edge):
     (root / 'placeholder.png').unlink()
     assert engine.art_payload() == ('', False)
     page = root / 'synthetic.html'
-    page.write_text('''<!doctype html><meta charset="utf-8"><title>合成聊天</title>
+    fixture = '''<!doctype html><meta charset="utf-8"><title>合成聊天</title>
 <style>body{display:flex;height:100vh}aside{width:210px}main{width:72%;height:92vh}
 article{padding:32px}footer{height:100px;width:82%;margin:90px auto}button{min-width:30px}
 .footer-A8ZvKV:has([data-thread-composer-backdrop] [data-composer-body])::before{content:"";background:linear-gradient(to bottom,transparent,white)}
@@ -73,6 +73,30 @@ window.cancelAnimationFrame=clearTimeout;
  const routeFixture=new URL('app://-/index.html');
  const port=await ((location)=>PAYLOAD)(routeFixture);
  if(!port?.view||!port?.context)throw Error('startup');
+ if(location.hash==='#desktop'){
+  // Actual private-output mode, backed by synthetic policies only.
+  const id='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  document.querySelector('main').dataset.appShellActivePage='true';
+  Object.assign(document.querySelector('article').dataset,{responseUpdateThread:id,responseUpdateTurn:'t',responseUpdateHost:'local'});
+  const settings=(mode,closing,rev)=>sunroom.fonts({whisperMode:mode,whisperWorking:false,whisperClosing:closing},false,rev,null);
+  settings('off',true,1);
+  for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
+  const root=document.querySelector('[data-sun-fonts]').shadowRoot;
+  root.querySelector('[aria-haspopup=dialog]').click();
+  const panel=root.querySelector('iframe').contentDocument.body.firstElementChild.shadowRoot;
+  const master=panel.querySelector('#whisper-enabled'),mute=panel.querySelector('#whisper-muted');
+  if(master.disabled||master.checked||!mute.disabled)throw Error('relay-off settings');
+  settings('natural',true,2);
+  if(!port.policy(id,true,3)||!mute.checked||mute.disabled)throw Error('failed to receive mute');
+  mute.click();
+  settings('off',true,3);settings('natural',true,4);
+  if(!mute.disabled||mute.checked)throw Error('stale relay policy on re-enable');
+  if(!port.policy(id,true,3)||!mute.checked||mute.disabled)throw Error('fresh mute not accepted');
+  settings('natural',false,5);settings('natural',true,6);
+  if(!mute.disabled||mute.checked)throw Error('stale policy after disabling both phases');
+  panel.querySelector('#cancel').click();
+  sunroom.stop();result.textContent='passed';return;
+ }
  for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
  const s=sunroom.state();
  if(!s.painted||!s.composerStyled||s.characterReady||s.environmentReady)throw Error('empty artwork fallback '+JSON.stringify(s));
@@ -205,6 +229,39 @@ window.cancelAnimationFrame=clearTimeout;
   throw Error('bad usage summary '+summary);
  if(chip().getBoundingClientRect().top<composerBox.getBoundingClientRect().bottom||beforeHeight!==composerBox.offsetHeight)
   throw Error('strip inside editor');
+ const metric=key=>panel.querySelector('#context-fields input[value='+key+']');
+ const fieldKeys=['input','output','cache','rate','window'];
+ openRoom();
+ for(const key of fieldKeys){
+  if(!metric(key)?.checked)throw Error('missing default field '+key);
+  metric(key).click();
+  if(!panel.querySelector('[data-preview='+key+']').hidden)throw Error('field preview '+key);
+  metric(key).click();
+ }
+ // Cancel must leave the bar untouched. Narrow displays must never hide the last field.
+ metric('input').click();panel.querySelector('#cancel').click();openRoom();
+ if(!metric('input').checked)throw Error('field cancel');
+ for(const key of fieldKeys)if(key!=='rate')metric(key).click();
+ if(!metric('rate').disabled)throw Error('empty selection allowed');
+ panel.querySelector('#save').click();await sleep(60);
+ if(JSON.parse(localStorage.getItem('sunroom.demo.v1')).contextFields.join()!=='rate')throw Error('fields not saved');
+ const aria=()=>chip().getAttribute('aria-label');
+ if(!aria().includes('45.5')||['872','1,790','90%','100,000'].some(n=>aria().includes(n))||meter().hasAttribute('data-near-limit'))
+  throw Error('disabled fields leaked into details');
+ composerBox.style.width='129px';await sleep(90);
+ if(!chip().innerText.includes('45.5')||chip().offsetWidth>meter().clientWidth)throw Error('rate only at 129px');
+ if(!port.context('a',v.epoch,[871,1000])||!chip().innerText.trim()||aria().includes('871'))throw Error('legacy packet with hidden context');
+ composerBox.style.width='';openRoom();
+ selectDisplay('detailed');
+ if(!metric('window').checked||panel.querySelector('#context-remaining').hidden)throw Error('detailed requires window');
+ metric('window').click();
+ if(!panel.querySelector('#context-display input[value=compact]').checked)throw Error('compact selection');
+ selectDisplay('off');panel.querySelector('#save').click();
+ openRoom();selectDisplay('compact');
+ if(metric('window').checked||!metric('rate').checked)throw Error('off lost field choice');
+ panel.querySelector('#reset-room').click();
+ if(fieldKeys.some(key=>!metric(key).checked))throw Error('reset field choice');
+ panel.querySelector('#save').click();port.view();await sleep(60);
  if(port.context('a',v.epoch,[8,10,1,2,2,1])||port.context('a',v.epoch,[8,10,1,2,1,-1]))throw Error('invalid usage');
  if(!port.context('a',v.epoch,[32001,100000])||meter().hasAttribute('data-near-limit'))throw Error('reset threshold');
  await sleep(50);
@@ -656,11 +713,14 @@ window.cancelAnimationFrame=clearTimeout;
   throw Error('anchored footer was not restored');
  if(document.querySelector('button[aria-label="发送"]').textContent!=='')throw Error('native control changed');
  result.textContent='passed';
-})().catch(e=>{document.querySelector('#result').textContent=e.message});</script>'''.replace('PAYLOAD',engine.payload(sample=True,private_output=True)), 'utf8')
+})().catch(e=>{document.querySelector('#result').textContent=e.message});</script>'''
+    page.write_text(fixture.replace('PAYLOAD',engine.payload(sample=True,private_output=True)), 'utf8')
     if not edge:
         print('PASS source, artwork handling and payload. Renderer skipped without --edge.')
         return
-    for locale in ('en', 'zh', 'en-reduced'):
+    for locale in ('en', 'zh', 'en-reduced', 'desktop'):
+        if locale=='desktop':
+            page.write_text(fixture.replace('PAYLOAD',engine.payload(private_output=True)), 'utf8')
         output = subprocess.run([str(edge), '--headless=new', '--disable-gpu', '--no-first-run',
                                  *(['--force-prefers-reduced-motion'] if locale.endswith('reduced') else []),
                                  '--disable-background-networking', '--proxy-server=http://127.0.0.1:1',
@@ -670,7 +730,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: bilingual settings, context meter, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

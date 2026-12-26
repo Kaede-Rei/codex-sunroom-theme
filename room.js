@@ -589,9 +589,9 @@
  });
  let testComposer=()=>['请从本地聊天内打开设置。','Open settings from a local chat.'];
  let fonts;
- fonts=createFonts({...options,layoutHidden,onContext(mode,lang){
+ fonts=createFonts({...options,layoutHidden,onContext(mode,lang,fields){
   contextOn=options.privateOutput&&mode!=='off';
-  meter.configure(mode,lang);
+  meter.configure(mode,lang,fields);
  },createPreviewPet:node=>createMiniPet(node,options,motion,true),testComposer:(...args)=>testComposer(...args),onWhisper:whispers.set,onIconStyle:icons.setMode,previewScene,backgroundPercent,onRoomStyle(level,opacity,feedback,enabled,environment,strength,interactive,follow,choice,palette,showMini,miniPosition,manualPercent){
   miniOn=showMini;
   if(miniMode!==miniPosition)pointerX=null;

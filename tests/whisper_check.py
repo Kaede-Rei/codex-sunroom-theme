@@ -8,11 +8,13 @@ import sys
 import tempfile
 import sqlite3
 from uuid import uuid4
+from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 from chatrelay import ChatRelay, endpoint, mute_for
 import fontprefs
+import engine
 from whisperconnect import configure, project_for, settings, ConnectionIssue
 
 
@@ -54,6 +56,33 @@ def connection_check(root, thread):
     assert path.read_bytes() == first.replace(b'--daily', b'--custom')
 
 
+def busy_shutdown(path):
+    # When the worker is handling a packet, a synchronous wake connection can
+    # wait forever for a second accept. Put a deadline around the regression.
+    script = """
+from threading import Event, Thread
+from whisper import Relay, post
+class BusyGate:
+    def __init__(self):
+        self.entered, self.finished = Event(), Event()
+    def receive(self, packet):
+        self.entered.set()
+        self.finished.wait(4)
+        return False
+    def clear(self):
+        self.finished.set()
+gate = BusyGate()
+relay = Relay(gate, 'natural')
+sender = Thread(target=post, args=({}, relay.environment()))
+sender.start()
+assert gate.entered.wait(3)
+relay.close()
+sender.join(2)
+assert not relay.worker.is_alive() and not sender.is_alive()
+"""
+    subprocess.run([sys.executable, '-B', '-c', script], cwd=path, check=True, timeout=10)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='sunroom-whisper-') as temp:
         path = Path(temp)
@@ -63,7 +92,17 @@ def main():
         assert fontprefs.save({**fontprefs.DEFAULT,'whisperMode':'natural'},prefs)
         thread,turn,call=map(str,(uuid4(),uuid4(),uuid4()))
         connection_check(path, thread)
-        inbox = ChatRelay(path,path)
+        busy_shutdown(path)
+        # Use a real desktop relay, but keep preferences and all endpoints here.
+        with patch.object(engine, 'here', path), patch.object(engine, 'payload', return_value='test'), \
+             patch.object(fontprefs, 'read', return_value=fontprefs.read(prefs)):
+            room = engine.Rooms(None)
+            room.start_chats()
+        inbox = room.chat_relay
+        def change(**values):
+            save = fontprefs.save
+            with patch.object(engine, 'here', path), patch.object(fontprefs, 'save', lambda data: save(data,prefs)):
+                assert room.save_preferences(values, room.revision)
         process = subprocess.Popen([sys.executable,'-I','-B',str(path/'whisper.py'),'--daily'],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    encoding='utf8')
@@ -98,10 +137,19 @@ def main():
                            input=json.dumps(stop),capture_output=True,check=True,text=True,timeout=6)
             end, = inbox.drain()
             assert end[0]==(thread,turn) and end[-1]=='finished'
-            assert fontprefs.save(fontprefs.DEFAULT,prefs)
+            change(whisperMode='off')
+            assert not inbox.relay.worker.is_alive() and not endpoint(path)
             assert request('tools/list',{})['tools']==[]
+            change(whisperMode='natural')
+            assert room.chat_relay is not inbox and endpoint(path)
+            assert request('tools/list',{})['tools']
+            change(whisperClosing=False)
+            assert not endpoint(path) and request('tools/list',{})['tools']==[]
+            change(whisperWorking=True)
+            working, = request('tools/list',{})['tools']
+            assert working['inputSchema']['properties']['phase']['enum']==['working']
         finally:
-            inbox.close()
+            room.close_chats()
             process.stdin.close()
             try:
                 assert process.wait(6)==0
@@ -121,7 +169,7 @@ def main():
         finally:
             restarted.close()
         assert not (path/'whisper-session.bin').exists()
-    print('PASS closing catalog, expected skips, eligible receipt, replay veto, Stop, stdio exit and stale endpoint after crash')
+    print('PASS live relay toggles, busy shutdown, catalog, skips, receipt, replay veto, Stop, stdio exit and stale endpoint after crash')
 
 
 if __name__ == '__main__':

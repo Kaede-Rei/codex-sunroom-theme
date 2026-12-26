@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from uuid import uuid4
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -184,6 +185,7 @@ class WindowsLaunch(unittest.TestCase):
         pipe.proc.poll.side_effect = [None, 0, 0, 0]
         with path.open('rb') as locked, patch.object(engine, 'here', self.root), \
              patch.object(engine, 'payload', return_value='test'), \
+             patch.object(engine.fontprefs, 'read', return_value=(dict(engine.fontprefs.DEFAULT, whisperMode='natural'), False)), \
              patch.object(engine.Rooms, 'tick', return_value=[dict(css=True)]) as tick, \
              patch.object(chatrelay, 'Relay') as relay, patch.object(chatrelay, 'protect', return_value=b'test'), \
              patch.object(launch, 'Pipes', return_value=pipe), patch.object(launch.time, 'sleep'), \
@@ -200,6 +202,96 @@ class WindowsLaunch(unittest.TestCase):
         self.assertLess(history.index('whisper-unavailable'), history.index('theme-ready'))
         self.assertNotIn('failure', history)
         self.assertEqual(set(self.root.iterdir()), {path, self.history, self.root/'state.txt'})
+
+    def test_off_desktop_and_probe_never_open_whispers(self):
+        with patch.object(engine, 'payload', return_value='test'), \
+             patch.object(engine.fontprefs, 'read', return_value=(engine.fontprefs.DEFAULT.copy(), False)), \
+             patch.object(chatrelay, 'ChatRelay') as relay, patch.object(chatrelay, 'mute_for') as mute, \
+             patch.object(engine.fontprefs, 'save', return_value=True):
+            room = engine.Rooms(Mock(reply_deadline=None))
+            self.addCleanup(room.close_chats)
+            room.start_chats(self.log)
+            room.tick([])
+            self.assertTrue(room.save_preferences(dict(contextDisplay='off'), 1))
+            self.assertTrue(room.save_preferences(dict(whisperMode='natural',whisperClosing=False), 2))
+            self.assertIsNone(room.chat_relay)
+            probe = engine.Rooms(Mock(reply_deadline=1))
+            self.addCleanup(probe.close_chats)
+            self.assertTrue(probe.save_preferences(dict(whisperMode='natural'), 1))
+            probe.tick([])
+            relay.assert_not_called()
+            mute.assert_not_called()
+            self.assertFalse(any(self.root.iterdir()))
+
+    def test_relay_follows_saved_policy_and_recovers_after_failure(self):
+        with patch.object(engine, 'here', self.root), patch.object(engine, 'payload', return_value='test'), \
+             patch.object(engine.fontprefs, 'read', return_value=(engine.fontprefs.DEFAULT.copy(), False)), \
+             patch.object(engine.fontprefs, 'save', return_value=True) as save, \
+             patch.object(chatrelay, 'ChatRelay', side_effect=[ImportError(), Mock(), Mock()]) as relay:
+            room = engine.Rooms(Mock(reply_deadline=None))
+            self.addCleanup(room.close_chats)
+            room.start_chats(self.log)
+            self.assertTrue(room.save_preferences(dict(whisperMode='natural'), 1))
+            room.tick([])
+            self.assertIn('whisper-unavailable', self.history.read_text('ascii'))
+            self.assertIsNone(room.chat_relay)
+            room.context_usage.packet = Mock(return_value=(20,100))
+            room._output = Mock(return_value=True)
+            room.dispatch_context({'tab': ('port', 'chat', 2)})
+            room.context_usage.packet.assert_called_once_with('chat')
+            self.assertEqual(relay.call_count, 1)
+            self.assertTrue(room.save_preferences(dict(whisperMode='often'), 2))
+            relay.assert_called_with(self.root, self.root)
+            active = room.chat_relay
+            self.assertTrue(room.save_preferences(dict(whisperWorking=True), 3))
+            self.assertTrue(room.save_preferences(dict(whisperClosing=False), 4))
+            self.assertEqual(relay.call_count, 2)
+            save.return_value = False
+            self.assertFalse(room.save_preferences(dict(whisperMode='off'), 5))
+            active.close.assert_not_called()
+            self.assertIs(room.chat_relay, active)
+            save.return_value = True
+            room.chat_views['tab'] = room.closing['chat'] = room.latest['chat'] = {'test': True}
+            self.assertTrue(room.save_preferences(dict(whisperWorking=False), 5))
+            active.close.assert_called_once()
+            self.assertFalse(room.chat_relay or room.chat_views or room.closing or room.latest)
+            self.assertTrue(room.save_preferences(dict(whisperClosing=True), 6))
+            restarted = room.chat_relay
+            self.assertIsNot(restarted, active)
+            self.assertTrue(room.save_preferences(dict(whisperMode='off'), 7))
+            self.assertEqual(room.save_preferences(dict(whisperMode='often'), 7), 'conflict')
+            self.assertIsNone(room.chat_relay)
+            room.close_chats()
+            restarted.close.assert_called_once()
+
+    def test_live_enable_connection_and_persistent_mute(self):
+        with patch.object(engine, 'here', self.root), patch.object(engine, 'payload', return_value='test'), \
+             patch.object(engine.fontprefs, 'read', return_value=(engine.fontprefs.DEFAULT.copy(), False)), \
+             patch.object(engine.fontprefs, 'save', return_value=True), \
+             patch.object(chatrelay, 'ChatRelay', return_value=Mock(mute_folder=self.root)), \
+             patch('whisperconnect.connect', return_value='missing-crypto') as connect:
+            room = engine.Rooms(Mock(reply_deadline=None))
+            self.addCleanup(room.close_chats)
+            room.start_chats(self.log)
+            self.assertTrue(room.save_preferences(dict(whisperMode='natural'), 1))
+            chat, identifier = str(uuid4()), uuid4().hex
+            view = dict(chat=chat, visible=True, busy=False, turn='example', epoch=1)
+            def output(port, action, args):
+                if 'connectionRequest' in action:
+                    return dict(chat=chat, id=identifier)
+                if 'connectionReply' in action:
+                    self.assertEqual(args, [identifier, 'missing-crypto'])
+                return True
+            room._output = Mock(side_effect=output)
+            room.sync_chat('tab', 'port', dict(editing=True), view.copy())
+            connect.assert_called_once_with(chat)
+            request = dict(chat=chat, revision=0, muted=True)
+            self.assertIsNone(room.sync_chat('tab', 'port', dict(muteRequest=request), view.copy()))
+            self.assertTrue(room.save_preferences(dict(whisperMode='off'), 2))
+            self.assertTrue(room.save_preferences(dict(whisperMode='natural'), 3))
+            room.sync_chat('tab', 'port', dict(editing=True), view.copy())
+            self.assertTrue(room.chat_views['tab']['muted'])
+            connect.assert_called_once_with(chat)
 
     def test_relay_closes_if_local_protection_fails(self):
         with patch.object(chatrelay, 'Relay') as relay, patch.object(chatrelay, 'protect', side_effect=OSError):

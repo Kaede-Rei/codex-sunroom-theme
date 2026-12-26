@@ -6,11 +6,12 @@ import os
 from pathlib import Path
 import tempfile
 
-DEFAULT = dict(version=1, ui='', body='', code='', size=None, leading=None,
+METER_FIELDS = ('input', 'output', 'cache', 'rate', 'window')
+DEFAULT = dict(version=1, contextFields=list(METER_FIELDS), ui='', body='', code='', size=None, leading=None,
                language='auto', contextDisplay='compact', iconStyle='sunroom', backgroundLevel='standard', backgroundOpacity=35, inputFeedback=False, miniDragon=True,
                miniDragonPosition='follow', miniDragonPercent=50, characterMotion=True,
                environmentMotion=True, windStrength=75, interaction=True, followPointer=False, scene="auto", scenePalette=False, whisperMode="off", whisperWorking=False, whisperClosing=True, whisperActivity="natural")
-OPTIONAL = ('contextDisplay', 'language', 'miniDragon', 'miniDragonPosition', 'miniDragonPercent', 'iconStyle', 'backgroundLevel', 'backgroundOpacity', 'inputFeedback',
+OPTIONAL = ('contextDisplay', 'contextFields', 'language', 'miniDragon', 'miniDragonPosition', 'miniDragonPercent', 'iconStyle', 'backgroundLevel', 'backgroundOpacity', 'inputFeedback',
             'characterMotion', 'environmentMotion', 'windStrength', 'interaction', 'followPointer', 'scene',
             'scenePalette', 'whisperMode', 'whisperWorking', 'whisperClosing', 'whisperActivity')
 PATH = Path(__file__).with_name('fonts.v1.json')
@@ -90,12 +91,16 @@ def validate(data):
             or type(data.get('characterMotion', True)) is not bool
             or type(data.get('inputFeedback', DEFAULT['inputFeedback'])) is not bool):
         raise ValueError()
+    fields = data.get('contextFields', DEFAULT['contextFields'])
+    if (type(fields) is not list or not 1 <= len(fields) <= len(METER_FIELDS)
+            or not all(field in METER_FIELDS for field in fields) or len(set(fields)) != len(fields)):
+        raise ValueError()
     size, leading = data['size'], data['leading']
     if size is not None and not (type(size) is int and 12 <= size <= 24):
         raise ValueError()
     if leading is not None and not (type(leading) in (float, int) and 1.2 <= leading <= 2.4):
         raise ValueError()
-    return {**DEFAULT, **data}
+    return {**DEFAULT, **data, 'contextFields': [k for k in METER_FIELDS if k in fields]}
 
 
 def read(path=PATH):

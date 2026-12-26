@@ -137,12 +137,7 @@ html[data-sun-dark] [data-sun-context]{
 [data-sun-context][data-near-limit] [data-stat=window]{--sun-link:var(--meter-warn);--meter-ink:var(--meter-warn)}
 [data-sun-context][data-unmeasured] i{background:transparent;mask:none;box-sizing:border-box;border:2px dotted var(--sun-halo-edge)}
 [data-sun-context]:not([data-stats]):not([data-detailed]) [data-stat=window]>span,
-[data-sun-context]:not([data-fit="0"]) [data-stat=left],
-[data-sun-context]:is([data-fit="2"],[data-fit="3"],[data-fit="4"],[data-fit="5"]) [data-stat=rate],
-[data-sun-context]:is([data-fit="3"],[data-fit="4"],[data-fit="5"]) [data-stat=cache],
-[data-sun-context]:is([data-fit="4"],[data-fit="5"]) [data-stat]>span,
-[data-sun-context][data-fit="5"] [data-stat]:not([data-stat=window]){display:none}
-[data-sun-context][data-fit="5"] [data-stat=window]{border:0}
+[data-sun-context][data-short] [data-stat]>span{display:none}
 @container sun-usage (width < 400px){
  [data-sun-context] [data-stat=left],[data-sun-context] [data-stat=window]>span{display:none}
 }

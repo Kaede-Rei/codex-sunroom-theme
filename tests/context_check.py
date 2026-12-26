@@ -186,6 +186,20 @@ class ContextCheck(unittest.TestCase):
         self.assertNotIn('contextDisplay', json.loads(path.read_bytes()))
         self.assertFalse(fontprefs.save(dict(old, contextDisplay='invalid'), path))
 
+    def test_meter_fields(self):
+        path = self.home / 'fonts.json'
+        legacy = dict(fontprefs.DEFAULT)
+        del legacy['contextFields']
+        self.assertEqual(fontprefs.validate(legacy)['contextFields'], list(fontprefs.METER_FIELDS))
+        for fields in (['rate'], ['input', 'output'], ['cache', 'window']):
+            values = dict(legacy, contextFields=fields)
+            self.assertTrue(fontprefs.save(values, path))
+            self.assertEqual(fontprefs.read(path), (values, False))
+        for fields in ([], None, 'rate', ['unknown'], ['rate','rate'], [[]], [False]):
+            self.assertFalse(fontprefs.save(dict(legacy, contextFields=fields), path))
+        self.assertTrue(fontprefs.save(legacy, path))
+        self.assertNotIn('contextFields', json.loads(path.read_bytes()))
+
     def test_windows_and_late_delivery(self):
         with patch('engine.payload',return_value=''), patch('engine.fontprefs.read',return_value=(dict(fontprefs.DEFAULT),False)):
             rooms = engine.Rooms(None)

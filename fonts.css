@@ -224,16 +224,20 @@ dialog>iframe,dialog>#panel{height:min(548px,calc(100dvh - 28px))}
 .room-context small{color:var(--muted);font-size:12px}
 .room-context>small,.context-sample{grid-column:1/-1}
 #context-display{display:flex;padding:3px;border:1px solid var(--rim);border-radius:11px;background:var(--paper)}
-#panel #context-display label{position:relative;flex:1;padding:4px 13px;border-radius:8px;font-size:13px;text-align:center;cursor:pointer}
+#panel #context-display label{position:relative;flex:1 0 auto;white-space:nowrap;padding:4px 13px;border-radius:8px;font-size:13px;text-align:center;cursor:pointer}
 #context-display input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #panel #context-display label:has(:checked){background:var(--sky);color:var(--pen);box-shadow:0 1px 3px #32558520;font-weight:600}
 #context-display label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+#context-fields{grid-column:1/-1;display:flex;gap:5px 18px;flex-wrap:wrap}
+#panel #context-fields label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;padding:3px 0}
+#context-fields input{accent-color:var(--blue);cursor:inherit;width:15px;height:15px}
+#panel #context-fields label:has(:disabled){cursor:default}
 .context-sample,#context-example{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;font-size:12px;font-variant-numeric:tabular-nums}
 .context-sample{background:linear-gradient(110deg,var(--tint),var(--select));padding:9px 13px;border-radius:10px}
 .context-sample small{margin-right:4px}
-#context-example i{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--blue) 32%,color-mix(in srgb,var(--blue) 20%,transparent) 0);mask:radial-gradient(transparent 42%,black 48%)}
+#context-example span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#context-example i{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--blue) 32%,color-mix(in srgb,var(--blue) 20%,transparent) 0);mask:radial-gradient(transparent 42%,black 50%)}
 #context-example b{color:var(--blue)}
-#context-example span:last-child{border-left:1px solid var(--edge);padding-left:9px}
-#context-example.compact span{display:none}
-@media(max-width:480px){.room-context{grid-template-columns:1fr}#panel #context-display label{padding-inline:6px}}
+#context-remaining{border-left:1px solid var(--edge);padding-left:9px}
+@media(max-width:480px){.room-context{grid-template-columns:1fr}#panel #context-display label{padding-inline:6px;white-space:normal;flex-shrink:1}}
 @media(forced-colors:active){#context-display label:has(:checked){outline:1px solid Highlight}}

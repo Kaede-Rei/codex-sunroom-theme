@@ -142,11 +142,19 @@ class Relay:
      c.send_bytes(b'ok' if self.gate.receive(packet) else b'skip')
    except (ValueError,OSError,EOFError,AuthenticationError):continue
  def close(self):
+  if self.closed:return
   self.closed=True;self.gate.clear()
-  try:
-   with Client(self.addr,family='AF_PIPE',authkey=self.secret):pass
-  except (OSError,EOFError):pass
+  # Wake an idle accept. If a packet was already being handled, the worker
+  # may exit without accepting another connection. Keep the authentication
+  # handshake off the main thread and close the standby pipe in either case.
+  def wake():
+   try:
+    with Client(self.addr,family='AF_PIPE',authkey=self.secret):pass
+   except (OSError,EOFError):pass
+  helper=threading.Thread(target=wake,daemon=True)
+  helper.start()
   self.worker.join(1);self.listener.close()
+  helper.join(.1)
 
 def seal(secret,raw):
  import hmac
@@ -220,6 +228,7 @@ def stdio(preferences=None,daily=False):
   values,bad=fontprefs.read(preferences)
   if bad:return []
   allowed=[phase for phase,key in [('working','whisperWorking'),('closing','whisperClosing')] if values[key]]
+  if values['whisperMode']=='off' or not allowed:return []
   return tool(values['whisperMode'],allowed,connection())
  output_lock=threading.Lock()
  def emit(message):
