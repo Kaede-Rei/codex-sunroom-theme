@@ -156,15 +156,29 @@
   const near=place(ink);
   return near?.fly||!outside?near:outside;
  }
- const colors={dawn:['#fff1ed','#f2d8e2','#ab7196','#f5ac76'],day:['#faf9ff','#dddff9','#8d7dc7','#628bd7'],sunset:['#fff0df','#eccfdc','#ab6c87','#d2794f'],night:['#eeedff','#c6ccef','#736da9','#8872cd']};
+ // A scene sets the tint independently of the client's reading mode.
+ const lightColors={
+  dawn:['#fff1ed','#f2d8e2','#ab7196','#f5ac76'],day:['#faf9ff','#dddff9','#8d7dc7','#628bd7'],
+  sunset:['#fff0df','#eccfdc','#ab6c87','#d2794f'],night:['#eeedff','#c6ccef','#736da9','#8872cd']
+ };
+ const darkColors={
+  dawn:['#332740','#42324b','#b793cd','#ffc4e1'],day:['#262b42','#343955','#9388d1','#a6d5ff'],
+  sunset:['#352839','#48313c','#c79ba7','#ffc4a1'],night:['#192441','#273455','#8c9cdb','#c4baff']
+ };
  function paint(c){
   const key=[c.level,c.scene,c.dark,c.still].join('/');
   if(!node||lastStyle===key)return;
   lastStyle=key;
+  const colors=c.dark?darkColors:lightColors;
   const [milk,tint,edge,accent]=colors[c.scene]||colors.day;
+  const ink=c.dark?'#f1f2fc':'#312454';
+  // Change text and fill together when toggling modes, even mid-animation.
+  const snap=c.still||node.style.getPropertyValue('--ink')!==ink;
   const i=({soft:0,standard:1,strong:2})[c.level]??1;
   const mix=(a,b,n)=>'color-mix(in srgb,'+a+' '+n+'%,'+b+')';
-  const vars={milk:mix(milk,tint,[96,72,43][i]),edge,accent,ink:c.dark?'#221d43':'#312454',opacity:[.73,.89,.97][i],line:[.44,.68,.93][i],glow:[.5,.77,1][i],shadow:[.09,.18,.29][i],move:c.still?'0s':'.32s'};
+  const vars={milk:mix(milk,tint,[96,72,43][i]),edge,accent,ink,
+   opacity:[.82,.91,.97][i],line:[.44,.68,.93][i],glow:[.5,.77,1][i],
+   shadow:[.09,.18,.29][i],move:snap?'0s':'.32s'};
   for(const [k,v] of Object.entries(vars))node.style.setProperty('--'+k,v);
   node.dataset.tint=key;
  }

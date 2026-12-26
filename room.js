@@ -663,6 +663,22 @@
  window.addEventListener('blur',resume);window.addEventListener('focus',resume);
  document.addEventListener('visibilitychange',resume);
  window.navigation?.addEventListener('currententrychange',navigate);
+ // The shell can replace its styles or the whole head during a live refresh.
+ // Watch only direct children. Reuse our two nodes, including saved font rules.
+ const sheets=[style,fonts.sheet];
+ let head=document.head;
+ const watchStyles=new MutationObserver(()=>{
+  if(!document.head)return;
+  if(head!==document.head){
+   head=document.head;watchStyles.disconnect();observeHead()
+  }
+  for(const node of sheets)if(!node.isConnected)head.append(node)
+ });
+ function observeHead(){
+  watchStyles.observe(root,{childList:true});
+  watchStyles.observe(head,{childList:true});
+ }
+ observeHead();
  observer.observe(root,{attributes:true,attributeFilter:['class','data-theme','data-color-mode','lang']});
  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
   attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
@@ -675,7 +691,7 @@
   ...(options.sample?{mode:view?.mode,alpha:view?.alpha,following:!!watching,interaction,followPointer}:{}),painted:!!clock,active:!!main,busy,composer:!!compose,css:!!style.sheet,characterMotion,characterReady:!!actor,environmentMotion,windStrength,environmentReady:!!wind,...fonts.state()}),
  fonts(...args){fonts.receive(...args);return this.state()},stop(){
   closePrivateOutput?.();meter.clear();whispers.clear();fonts.stop();icons.stop();actor=null;wind=null;
-  observer.disconnect();watch(null);bind(null);
+  watchStyles.disconnect();observer.disconnect();watch(null);bind(null);
   window.removeEventListener('blur',resume);window.removeEventListener('focus',resume);
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);

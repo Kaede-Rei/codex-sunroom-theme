@@ -228,7 +228,7 @@
  const protectedArea=':is([data-sun-native-region],.monaco-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[class*="diff-view" i],[class*="code-editor" i])';
  const exclude=':not('+protectedArea+','+protectedArea+' *)';
  const prose=chat+', '+chat+' :is(p,li,blockquote,td,th,[class*="bubble" i],.whitespace-pre-wrap,.font-content):not(pre *,code *,button *,pre,code), [data-sun-composer] :is([contenteditable=true],textarea,[contenteditable=true] p)';
- const code=chat+' :is(pre,code,pre .font-mono,code .font-mono):not(button *)'+exclude;
+ const code=chat+' :is(pre,code,pre .font-mono,code .font-mono,[data-code-block-source],[data-code-block-source] .font-mono,[class*="InlineCode-"]):not(button *,[data-code-block-preview] *,[data-markdown-file-preview] *,[contenteditable=true] *)'+exclude;
  const ui=':is(.app-shell-left-panel,[data-sidebar-navigation-root],[data-app-shell-main-titlebar],[data-app-shell-page-header],nav,[data-settings-nav-scroll-container],[data-settings-panel],button,[role=button],[role=menuitem])';
  function apply(){
   if(stopped)return;
@@ -801,6 +801,7 @@
  function placeHidden(){return dlg.open||host.dataset.place==='appearance'}
  return {compatibility,previewMotionChanged(){previewPet?.motionChanged()},translate:t,isEditing:()=>dlg.open,anchor:whisperAnchor,whisperEntry,chatPolicy,connectionReply,displayed,
   connectionRequest:()=>test?.phase==='connect'&&dlg.open?{chat:test.chat,id:test.id}:null,
+  sheet,
   lily:()=>{ensure(document,'SunroomLilyNote');ensure(document,'SunroomCloudRound')},sync,receive,state:()=>({revision,editing:dlg.open,saveFonts:pending,whisperBaseRevision,muteRequest,
   settingsSlot:host.isConnected&&entry.getClientRects().length?host.dataset.place:'none'}),
   stop(){stopped=true;clearTimeout(reportTimer);clearTimeout(toastTimer);toast.remove();finishTest('');for(const face of loaded.get(document)?.values()||[])if(face)document.fonts.delete(face);clearTimeout(timeout);panel.removeEventListener('keydown',shortcut,true);close();host.remove();sheet.remove()}};

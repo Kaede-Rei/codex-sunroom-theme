@@ -363,6 +363,23 @@ class Installation:
             apply(changes)
 
 
+def check_whisper():
+    # Shortcuts use isolated Python, which ignores user site and PYTHONPATH.
+    python = Path(sys.executable).with_name('python.exe')
+    try:
+        probe = subprocess.run(
+            [str(python), '-I', '-B', '-c', 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        print('无法检查悄悄话的可选依赖，不影响主题安装', python)
+        return
+    if probe.returncode:
+        print('悄悄话无法加载可选依赖 cryptography，不影响主题安装。请核对解释器', python)
+    else:
+        print('悄悄话可选依赖可用', python)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('check', 'install', 'rollback', 'remove-shortcut', 'uninstall'))
@@ -384,6 +401,7 @@ def main():
             parser.error('找不到同版本 pythonw.exe')
         print('已识别微软商店 Codex', package_version(spec['exe']), '相关进程数', spec['running'])
         if action == 'check':
+            check_whisper()
             with desktop_alias(spec['exe']) as alias:
                 print('预计启动入口', '商店桌面别名' if alias else '商店程序路径（未识别到匹配的桌面别名）')
             print('此项只检查安装和入口。可用 python -I -B start.py --check 单独检查空白配置。')

@@ -132,10 +132,14 @@ def main():
             event, = inbox.drain()
             assert event[0]==(thread,turn) and event[-1]['phase']=='closing'
             assert submit(valid)=='skipped', 'accepted call cannot be replayed'
-            stop = dict(hook_event_name='Stop',session_id=thread,turn_id=turn,last_assistant_message='合成最终答复')
+            # Codex writes UTF-8 to the hook pipe. Escaping all non-ASCII
+            # characters would hide GBK consuming the backslash before a quote.
+            stop = dict(hook_event_name='Stop',session_id=thread,turn_id=turn,last_assistant_message='点"保存"')
             subprocess.run([sys.executable, '-I', '-B', str(path/'whisper.py'), '--finished'],
-                           input=json.dumps(stop),capture_output=True,check=True,text=True,timeout=6)
-            end, = inbox.drain()
+                           input=json.dumps(stop,ensure_ascii=False).encode('utf-8'),capture_output=True,check=True,timeout=6)
+            events = inbox.drain()
+            assert len(events) == 1, 'UTF-8 Stop hook failed to deliver the closing event'
+            end, = events
             assert end[0]==(thread,turn) and end[-1]=='finished'
             change(whisperMode='off')
             assert not inbox.relay.worker.is_alive() and not endpoint(path)

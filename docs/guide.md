@@ -27,6 +27,8 @@
 | 环境动效与风力 | 控制窗帘、风铃等环境细节的运动，风力静止时停止风动，角色动态在小龙娘页单独调整 |
 | 恢复画面默认 | 重置场景、阅读配色、背景、统计条、输入光点与环境设置，保留图标风格，保存后生效 |
 
+代码卡片的正文、吸顶工具栏和生成时的占位跟随界面明暗，行内代码、引用和表格也使用阅读配色。终端、文件差异及嵌入应用保留各自的语义配色。场景控制窗景，界面明暗仍由 Codex 决定。
+
 输入框上方出现设备栏或提问卡时，小龙娘会移到上沿。空间不足时暂时隐藏，控件收起后恢复原位置。统计条数字跟随界面字体，正文和代码可以分别选用其他字体。
 
 ## 启动排查
@@ -99,10 +101,10 @@
 ### 手动接入与排查
 
 1. 从桌面的「晴空之室 · GPT-chan」进入你自己的受信任项目。在「晴空之室设置 → 悄悄话」开启总开关，打开「回答后说一句」，并确认「仅静音本次聊天」已关闭。「工作中插话」可以继续关闭。
-2. 在 PowerShell 运行下面两行。第一行检查当前 Python 能加载悄悄话使用的加密库，第二行显示已安装脚本的完整路径。若第一行报缺少 cryptography，请先为同一个 Python 安装该包。
+2. 先在快捷方式的属性里找到 `pythonw.exe`，用同目录的 `python.exe` 运行第一行，确认隔离模式可以加载依赖。仅安装在其他虚拟环境或用户目录里的包可能不可见。若缺包，请用同一解释器执行 `python -I -m pip install cryptography`。第二行显示默认安装目录下的脚本路径，自定义安装时请替换为实际路径。
 
    ```powershell
-   python -I -c "import cryptography, sys; print(sys.executable)"
+   python -I -B -c "import sys; from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print(sys.executable)"
    (Resolve-Path "$env:LOCALAPPDATA/SunroomGPTChan/whisper.py").Path.Replace('\','/')
    ```
 

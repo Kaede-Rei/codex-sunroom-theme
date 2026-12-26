@@ -281,7 +281,8 @@ if __name__=='__main__':
     from chatrelay import endpoint
     values,bad=fontprefs.read()
     settings=endpoint(fontprefs.PATH.parent) if not bad and values['whisperClosing'] and values['whisperMode']!='off' else {}
-    event=json.load(sys.stdin) if settings else {}
+    # The hook sends UTF-8 JSON even when Windows defaults stdin to GBK.
+    event=json.load(sys.stdin.buffer) if settings else {}
     if (event.get('hook_event_name')=='Stop' and not event.get('agent_id') and
         event.get('last_assistant_message') and valid_id(event.get('session_id')) and valid_id(event.get('turn_id'))):
      post(dict(event='finished',thread=event['session_id'],turn=event['turn_id']),

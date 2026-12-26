@@ -102,6 +102,11 @@ window.cancelAnimationFrame=clearTimeout;
  const s=sunroom.state();
  if(!s.painted||!s.composerStyled||s.characterReady||s.environmentReady)throw Error('empty artwork fallback '+JSON.stringify(s));
  if(document.querySelectorAll('[data-sun-decor]').length!==1)throw Error('duplicate decor');
+ // The host can drop stylesheet nodes without replacing any chat elements.
+ const sheets=['sky-room-css','sun-font-overrides'].map(id=>document.getElementById(id));
+ for(const el of sheets)el.remove();
+ await Promise.resolve();
+ if(sheets.some(el=>el.parentNode!==document.head||!el.sheet))throw Error('missing style after shell refresh');
  const settingsRoot=document.querySelector('[data-sun-fonts]').shadowRoot;
  const entry=settingsRoot.querySelector('[aria-haspopup=dialog]');
  entry.click();
@@ -110,6 +115,11 @@ window.cancelAnimationFrame=clearTimeout;
  const label=(id,expected)=>{if(panel.querySelector(id).textContent!==expected)throw Error('settings label '+id)};
  label('#title',english?'Sunroom settings':'晴空之室设置');
  label('#connect-whisper',english?'Connect and test':'连接并测试');
+ const panelColor=id=>getComputedStyle(panel.querySelector(id)).backgroundColor;
+ if(panelColor('#panel')!=='rgb(247, 248, 255)'||panelColor('.paper')!=='rgb(251, 250, 255)')throw Error('light settings palette');
+ settingsDoc.body.firstElementChild.setAttribute('dark','');
+ if(panelColor('#panel')!=='rgb(38, 43, 66)'||panelColor('.paper')!=='rgb(44, 48, 71)')throw Error('dark settings palette');
+ settingsDoc.body.firstElementChild.removeAttribute('dark');
  const selectLanguage=value=>{
   const control=panel.querySelector('#language');
   control.value=value;control.dispatchEvent(new Event('change'));
@@ -564,6 +574,55 @@ window.cancelAnimationFrame=clearTimeout;
  if(inset(probe.querySelector('[data-diff-view] td'))>=10)throw Error('diff table restyled');
  if(inset(reply.querySelector('pre'))<10||inset(probe.querySelector('blockquote'))<10)throw Error('flush Markdown block');
  probe.remove();
+ // The native Plain text renderer can be a source div with no pre at all.
+ {
+  const native='background:linear-gradient(#edeae3,#edeae3) #f5f3ed';
+  const article=document.createElement('div');
+  article.style.cssText='position:absolute;top:0;width:260px';
+  article.dataset.markdownTextStyle='assistant-message';
+  article.innerHTML='<div data-markdown-copy="code-block"><pre class="CodeBlockPlaceholder-next" data-horizontal-scroll>stream</pre></div>'+
+   '<div data-code-block data-markdown-copy="code-block" class="CodeSurface-next">'+
+   '<div class="sticky StickyActionBar-next" style="position:sticky;top:0" contenteditable="false" data-markdown-copy="exclude">Plain text<button>copy</button></div>'+
+   '<div data-code-block-source style="overflow-x:auto">R → C</div></div>'+
+   '<code class="InlineCode-next">inline</code>'+
+   '<button class="group/scroll-to-bottom"><span class="rounded-full bg-surface"><svg class="text-default"></svg></span></button>'+
+   '<table data-d-sticky-header><thead><tr><th>heading</th></tr></thead></table>';
+  reply.append(article);
+  const [stream,block,inline,down,table]=article.children,[bar,source]=block.children;
+  for(const el of [block,bar,inline,stream.firstChild])el.style.cssText+=';'+native;
+  const bg=el=>getComputedStyle(el).backgroundColor,fill=el=>getComputedStyle(el).backgroundImage;
+  const portal=document.createElement('div');
+  portal.innerHTML='<div class="command-menu-dialog codex-dialog bg-transparent" role="dialog"><div data-cmdk-root></div></div>'+
+   '<div data-radix-menu-content role="menu"></div><div role="tooltip"></div>';
+  const [shell,menu,tip]=portal.children;
+  document.body.append(portal);
+  const original=fill(block);
+  if(!original.includes('248, 250, 255')||fill(stream.firstChild)!==original||!fill(bar).includes('gradient')||
+     bg(bar)!=='rgb(248, 250, 255)'||getComputedStyle(bar).position!=='sticky')throw Error('plain text card or toolbar');
+  if(bg(inline)!=='rgb(241, 242, 250)'||fill(inline)!=='none'||bg(down.firstChild)!=='rgb(251, 250, 255)'||
+     bg(table.querySelector('th'))!==bg(inline))throw Error('inline code, sticky header or scroll control');
+  if(bg(menu)!=='rgb(251, 250, 255)'||bg(shell.firstChild)!==bg(menu)||bg(shell)!==bg(tip)||bg(tip)!=='rgba(0, 0, 0, 0)')
+   throw Error('menu or transparent portal');
+  source.innerHTML='<pre><code><span style="color:#cb3578">keyword</span></code></pre>';
+  if(fill(source.firstChild)!=='none'||getComputedStyle(source.firstChild).boxShadow!=='none'||
+     getComputedStyle(source.querySelector('span')).color!=='rgb(203, 53, 120)'||getComputedStyle(source).overflowX!=='auto')
+   throw Error('double card, changed syntax token or scroll behavior');
+  for(const attr of ['data-diff-view','data-terminal','data-code-block-preview','data-markdown-file-preview','data-mcp-app-scroll-host','data-sun-native-region']){
+   const guard=document.createElement('div');guard.setAttribute(attr,'');
+   guard.append(block.cloneNode(true));article.append(guard);
+   if(!fill(guard.firstChild).includes('237, 234, 227'))throw Error('leaked code theme into '+attr);
+   guard.remove();
+  }
+  block.dataset.sourceVisible='false';source.hidden=true;
+  if(!fill(block).includes('237, 234, 227'))throw Error('covered live preview');
+  source.hidden=false;block.dataset.sourceVisible='true';
+  document.documentElement.dataset.theme='dark';await sleep(85);
+  if(!fill(block).includes('35, 41, 64')||bg(bar)!=='rgb(35, 41, 64)'||bg(menu)!=='rgb(44, 48, 71)'||
+     bg(down.firstChild)!==bg(menu)||bg(inline)!=='rgb(39, 38, 59)')throw Error('dark code or portal palette');
+  document.documentElement.removeAttribute('data-theme');await sleep(85);
+  if(fill(block)!==original)throw Error('light code palette did not return');
+  article.remove();portal.remove();
+ }
  const quickSlot=document.querySelector('aside [data-sun-fonts]');
  const quickRect=quickSlot.shadowRoot.querySelector('#sun-quick').getBoundingClientRect(),slotRect=quickSlot.getBoundingClientRect();
  if(Math.min(quickRect.left-slotRect.left,slotRect.right-quickRect.right,slotRect.bottom-quickRect.bottom)<8)
@@ -821,6 +880,8 @@ window.cancelAnimationFrame=clearTimeout;
  document.dispatchEvent(new Event('visibilitychange'));
  if(stage.parentElement!==chat||chat.hasAttribute('data-sun-wallpaper-path'))throw Error('split wallpaper leaked');
  sessionStorage.clear();sunroom.stop();
+ await Promise.resolve();
+ if(sheets.some(el=>el.isConnected))throw Error('styles reappeared after stop');
  if(getComputedStyle(backing).backgroundColor!=='rgb(255, 255, 255)'||getComputedStyle(backing).backgroundImage!=='none')
   throw Error('native backing was not restored');
  if(getComputedStyle(shellFade).backgroundImage==='none'||getComputedStyle(innerFade).backgroundImage==='none')
@@ -849,7 +910,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

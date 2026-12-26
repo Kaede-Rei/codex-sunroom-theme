@@ -6,12 +6,13 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import subprocess
 from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 import fontprefs
-from manage import (ICON, LEGACY_SHORTCUT, STATE, Installation, SHORTCUT, _ShellFileInfo,
+from manage import (check_whisper, ICON, LEGACY_SHORTCUT, STATE, Installation, SHORTCUT, _ShellFileInfo,
                     digest, pack, refresh_shortcut, replace)
 
 
@@ -42,6 +43,16 @@ def check_icon(shortcut, expected):
 
 
 def main():
+    for result in (0, 1, subprocess.TimeoutExpired('python', 10)):
+        with patch('manage.subprocess.run') as probe, patch('builtins.print') as output:
+            if isinstance(result, Exception):
+                probe.side_effect = result
+            else:
+                probe.return_value.returncode = result
+            check_whisper()
+            args = probe.call_args.args[0]
+            assert args[:4] == [str(Path(sys.executable).with_name('python.exe')), '-I', '-B', '-c']
+            assert ('依赖可用' in output.call_args.args[0]) == (result == 0)
     with tempfile.TemporaryDirectory(prefix='sunroom-install-') as temp:
         root = Path(temp).resolve()
         desktop, folder, old = (root / n for n in ('桌面 两个字', '独立安装 位置', '上一版 源码'))
