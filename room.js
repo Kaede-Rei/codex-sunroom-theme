@@ -246,7 +246,8 @@
   for(const el of [pic,fx])el.style.maskImage=blend?'linear-gradient(90deg,transparent,#000 '+(10-8.1*blend)+'%,#000 '+(93+5.1*blend)+'%,transparent)':'';
  }
  let layoutKey='';
- const size=new ResizeObserver(layout);
+ const size=new ResizeObserver(()=>{layout();queueMini()});
+ const composerSize=new ResizeObserver(queueMini);
  function layout(){
   const backing=stage.parentElement;
   if(!main||!backing)return;
@@ -377,6 +378,10 @@
   const contextChanged=canMeasure!==contextLayout;
   contextLayout=canMeasure;
   if(contextChanged&&!contextLayout)meter.clear();
+  if(box!==compose){
+   composerSize.disconnect();
+   if(box)composerSize.observe(box);
+  }
   selected=selection;compose=box;valid=unique;
   shellPage=page;
   useEditor(valid?activeEditor:null);
@@ -553,6 +558,7 @@
   });
  }
  const regions=[surface,sidebarRoots,current,shellWorkspace,shellContent,messenger,
+  '[id^=appearance-]','[data-settings-search-entry^=appearance-]',
   '[data-composer-leading-controls]','[data-composer-trailing-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
  const observer=new MutationObserver(records=>{
@@ -560,7 +566,13 @@
    const target=r.target;
    if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
    if(r.type==='attributes'){
-    if(r.attributeName==='style'&&!target.matches(sidebarRoots+','+surface))continue;
+    // The app resizes / hides the active column via inline styles. Also
+    // catch a hidden ancestor becoming visible after ownership was released.
+    if(r.attributeName==='style'&&target!==editor&&!target.contains(compose)&&
+       !target.matches(sidebarRoots+','+surface+','+shellContent)&&!target.contains(main)){
+     if(!compose&&target.querySelector(surface)){scheduleSync();return}
+     continue
+    }
     if(r.attributeName==='class'&&target.closest('[data-message-author-role],pre,code')&&!target.matches(surface))continue;
     if(target===main||target===compose||target===editor||target.contains(compose)||
        target.matches(regions+',aside,[data-sun-sidebar],[data-sun-native-region]')||target===root||
@@ -568,7 +580,8 @@
        r.attributeName==='aria-current'||r.attributeName==='data-app-action-sidebar-thread-active'){
      scheduleSync();return
     }
-   }else if((main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)||
+   }else if([...r.removedNodes].some(n=>!n.isConnected&&n.matches?.('[data-sun-fonts]'))||
+      (main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)||
       [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sun-icon],[data-sun-input-glow],[data-sun-context],[data-sun-fonts]')&&
        (n.matches(regions)||n.querySelector(regions)||compose?.contains(target)&&!editor?.contains(target)&&
         (n.matches('button')||n.querySelector('button'))))){scheduleSync();return}
@@ -615,7 +628,7 @@
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
   window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
-  clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();motion.removeEventListener('change',reset);
+  clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};
@@ -662,7 +675,11 @@
    const pane=composerPage||page||(standalone&&main?.contains(compose)?main:null);
    if(!pane||pane.closest(layoutHidden))return '';
    const owner=ownerId(compose.closest('[data-map-composer-conversation]')?.dataset.mapComposerConversation);
-   if(pane===page&&turn)return !owner||owner===thread?thread:'';
+   // During navigation the previous turn may outlive the route change.
+   const route=location.protocol==='app:'&&location.pathname.match(/^\/local\/([^/]+)\/?$/);
+   const routeId=route?ownerId(route[1]):'';
+   if(route&&(!routeId||(new URLSearchParams(location.search).get('hostId')||'local')!=='local'))return '';
+   if(pane===page&&turn)return (!owner||owner===thread)&&(!routeId||routeId===thread)?thread:'';
    // Prefer the composer's own page over unrelated tabs or split panes. Accept
    // duplicate sidebar entries only when they identify the same local thread.
    let selected='';
@@ -690,9 +707,6 @@
      attached=id;
     }
    }
-   const route=location.protocol==='app:'&&location.pathname.match(/^\/local\/([^/]+)\/?$/);
-   const routeId=route?ownerId(route[1]):'';
-   if(routeId&&(new URLSearchParams(location.search).get('hostId')||'local')!=='local')return '';
    const id=body||attached||routeId;
    if(!id||[selected,body,attached,routeId].some(other=>other&&other!==id))return '';
    // A row alone may still belong to the previous chat during navigation.
@@ -738,7 +752,11 @@
    const matching=!!(thread&&last);
    const turn=matching?mark.responseUpdateTurn:'';
    const samePage=!!thread;
-   const contextChat=contextThread(page,composerPage,rows,thread,turn,!pages.length);
+   // A new chat can display a placeholder, but must never request another
+   // thread's counters. Conflicted IDs and remote hosts still veto the meter.
+   const fresh=contextLayout&&scoped&&!document.hidden&&!rows.length&&!attached&&!last&&
+    main.matches('[class~="[container-name:home-main-content]"]')&&!main.querySelector('[data-response-update-thread]');
+   const contextChat=fresh?'':contextThread(page,composerPage,rows,thread,turn,!pages.length);
    const key=JSON.stringify([thread,turn,document.hidden,contextChat!==thread?contextChat:'']);
    if(key!==viewKey||lastPage!==page){viewKey=key;lastPage=page;epoch++;if(sharedLine){sharedLine=null;whispers.clear()}}
    const final=!!(matching&&mark&&last.matches('[data-final-response]'));
@@ -750,10 +768,6 @@
     pet.update(samePage?thread:'',!!(samePage&&thread&&(status==='in_progress'||busy&&stopControl?.isConnected)),
                turn,final&&(!status||status==='complete'||status==='completed'));
    }
-   // A new chat can display a placeholder, but must never request another
-   // thread's counters. Conflicted IDs and remote hosts still veto the meter.
-   const fresh=contextLayout&&scoped&&!document.hidden&&!rows.length&&!attached&&!last&&
-    main.matches('[class~="[container-name:home-main-content]"]')&&!main.querySelector('[data-response-update-thread]');
    const context=meter.track(contextChat||fresh?compose:null,editor,epoch)&&!!contextChat;
    return {chat:thread,turn,epoch,contextChat,context,contextPending:context&&meter.pending(),dismissed,hasRetained:!!sharedLine,visible:available(page,last),busy,final}
   }
@@ -810,7 +824,13 @@
    return 'manual';
   }
   testComposer=(chat,line,current)=>line?sendTest(chat,line,current):canTest(chat);
-  function redrawGuard(){view()}
+  function redrawGuard(records){
+   // Text streaming cannot change thread IDs. Keep synchronous checks for
+   // element replacement, visibility, changed ownership and every delivery.
+   if(records.every(r=>r.type==='childList'&&r.target.closest?.('[data-message-author-role],[data-sun-context]')&&
+      [...r.addedNodes,...r.removedNodes].every(n=>n.nodeType===Node.TEXT_NODE)))return;
+   view()
+  }
   const guard=new MutationObserver(redrawGuard);
   guard.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:[
    'data-app-shell-active-page','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id',

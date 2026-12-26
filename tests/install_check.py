@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
@@ -121,6 +122,12 @@ def main():
         install.remove()
         assert not legacy_shortcut.exists() and prefs.read_bytes() == original
         install.install()
+        # Same release, different interpreter. A removed venv must not strand the link.
+        with patch('manage.sys.executable', str(root / 'other' / 'python.exe')), \
+             patch('manage.shortcut_bytes', return_value=b'rebuilt shortcut') as rebuild:
+            install.install()
+            rebuild.assert_called_once()
+            assert shortcut.read_bytes() == b'rebuilt shortcut'
         install.remove(uninstall=True)
         assert not shortcut.exists() and prefs.read_bytes() == original
         assert not any((folder / n).exists() for n in current['files'])

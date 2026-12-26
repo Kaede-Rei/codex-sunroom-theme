@@ -79,8 +79,8 @@ def with_rate(current, previous):
 
 
 def latest(stream, start, size, previous):
-    """Use at most two adjacent measurements, including the previous poll."""
-    newest = None
+    """Use adjacent distinct readings. Repeated reports keep the first timestamp."""
+    newest = baseline = None
     floor = max(start, size - MAX_TAIL)
     pos, end, suffix = size, None, b''
     while pos > floor:
@@ -101,14 +101,26 @@ def latest(stream, start, size, previous):
         for i in range(len(lines) - 1, -1 if pos == start else 0, -1):
             if RECORD.match(lines[i][:512]):
                 value = measurement(lines[i])
-                if newest is not None:
-                    return end, with_rate(newest, value)
                 if not value or len(value) != 7 or value[3] is None or value[6] is None:
-                    return end, value
-                newest = value
+                    # A turn boundary or incomplete report ends the search.
+                    return end, with_rate(newest, baseline) if newest else value
+                if newest is None or (baseline is None and value[:5] == newest[:5]):
+                    newest = value
+                elif baseline is None or value[:5] == baseline[:5]:
+                    baseline = value
+                else:
+                    return end, with_rate(newest, baseline)
         suffix = lines[0][:BLOCK + 1]
     if newest is not None:
-        return end, with_rate(newest, previous if floor == start else None)
+        # Treat the last complete poll like the next record in the reverse
+        # scan. Never cross a skipped region or replace an established rate
+        # with a duplicate from the following poll.
+        if floor == start and previous and len(previous) == 7 and previous[6] is not None:
+            if baseline is None and previous[:5] == newest[:5]:
+                return end, previous
+            if baseline is None or previous[:5] == baseline[:5]:
+                baseline = previous
+        return end, with_rate(newest, baseline)
     # Do not retain raw line fragments between ticks. Revisit an unfinished line
     # from its start after the writer appends a newline.
     return end if end is not None else start, previous if floor == start else None

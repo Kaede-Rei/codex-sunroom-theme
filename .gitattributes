@@ -1,6 +1,7 @@
 # The Windows installer verifies the exact runtime bytes, including upstream CRLF files.
 # Do not rewrite mixed line endings or apply core.autocrlf to packaged files.
 /*.py -text
+/engine.py whitespace=cr-at-eol
 /*.js -text whitespace=cr-at-eol
 /*.css -text whitespace=cr-at-eol
 /*.svg -text

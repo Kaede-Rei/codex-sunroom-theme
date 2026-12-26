@@ -102,6 +102,22 @@ class ContextCheck(unittest.TestCase):
         self.append(record(11, 200) + line('compacted') + record(13, 240))
         self.assertIsNone(self.reader.packet(self.chat)[5])
 
+    def test_duplicate_usage_does_not_reset_or_inflate_rate(self):
+        def record(second, output):
+            return json.dumps(dict(timestamp=f'2026-12-26T10:00:{second:02d}Z', type='event_msg',
+                payload=dict(type='token_count', info=dict(model_context_window=1000,
+                    last_token_usage=dict(total_tokens=75), total_token_usage=dict(
+                        input_tokens=1000, output_tokens=output, cached_input_tokens=400))))).encode() + b'\n'
+        self.a.write_bytes(record(2, 120) + record(4, 180))
+        self.assertEqual(self.reader.read(self.chat)[5], 30)
+        self.assertEqual(self.append(record(5, 180))[5], 30)
+        self.assertEqual(self.append(record(6, 210))[5], 15)
+        self.assertEqual(self.append(record(6, 210))[5], 15)
+        self.reader.retain(set())
+        self.assertEqual(self.reader.read(self.chat)[5], 15)
+        self.assertIsNone(self.append(line('event_msg', type='task_started') + record(7, 210))[5])
+        self.assertEqual(self.append(record(9, 230))[5], 10)
+
     def test_partial_measurements_and_unavailable_file(self):
         self.assertEqual(self.append(count(2900, None)), (2900, None))
         self.assertEqual(self.reader.packet(self.chat), (2900, None))
@@ -211,6 +227,43 @@ class ContextCheck(unittest.TestCase):
         delayed.set_result(contextusage.Rollout(self.a))
         self.assertFalse(self.reader.pending or self.reader.logs)
         self.assertEqual(self.reader.read(self.other), (99, 100))
+
+    def test_reattach_surviving_renderer(self):
+        pipe = Mock(reply_deadline=None)
+        with patch('engine.payload', return_value='theme'), patch('engine.fontprefs.read', return_value=(dict(fontprefs.DEFAULT),False)):
+            rooms = engine.Rooms(pipe)
+        self.addCleanup(rooms.close_chats)
+        rooms.context_usage.packet = Mock(return_value=(2, 10))
+        page = dict(type='page', url='app://-/local/'+self.chat, targetId='live')
+        def call(method, params, *args, **kwargs):
+            if method == 'Target.attachToTarget':
+                if params['targetId']=='gone':
+                    raise ValueError('target closed')
+                return dict(sessionId='new')
+            if method == 'Page.getFrameTree':
+                return dict(frameTree=dict(frame=dict(id='frame', url=page['url'])))
+            if method == 'Page.createIsolatedWorld':
+                return dict(executionContextId=1)
+            if method == 'Runtime.evaluate':
+                if params['expression']=='theme':
+                    return dict(result=dict(objectId='new-port'))
+                result = dict(css=True,revision=1)
+                return dict(result=dict(value=result))
+            if method == 'Runtime.callFunctionOn':
+                if 'this.view()' in params['functionDeclaration']:
+                    return dict(result=dict(value=dict(contextChat=self.chat, context=True, epoch=1)))
+                return dict(result=dict(value=True))
+            raise AssertionError(method)
+        pipe.call.side_effect = call
+        # The isolated world may have survived a previous session disconnect.
+        rooms.tick([page])
+        self.assertEqual(rooms.outputs.get('live'), ('new', 1, 'new-port'))
+        rooms.tick([dict(page, targetId='gone'),page])
+        self.assertEqual(rooms.context_usage.packet.call_count, 2)
+        self.assertEqual(rooms.seen, {'live':'new'})
+        evaluations = [c.args[1]['expression'] for c in pipe.call.call_args_list if c.args[0]=='Runtime.evaluate']
+        self.assertEqual(evaluations.count('globalThis.sunroom?.stop?.()'), 1)
+        self.assertEqual(evaluations.count('theme'), 1)
 
     def test_tick_without_whisper_relay(self):
         pipe = Mock(reply_deadline=1)

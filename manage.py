@@ -258,7 +258,9 @@ class Installation:
                 changes.append((path, current, payload.get(name)))
             # Refresh a verified, installer-owned legacy link on upgrade. Its
             # icon can be correct while its script path contains question marks.
+            pythonw = str(Path(sys.executable).with_name('pythonw.exe'))
             reuse_link = (link is not None and link_path == self.link and old is not None
+                          and old.get('pythonw') == pythonw
                           and old['version'] == meta['version'] and previous == files)
             new_link = link if reuse_link else shortcut_bytes(self.folder, ICON if ICON in files else None)
             links = shortcut_changes(link_path, link, self.link, new_link)
@@ -274,7 +276,7 @@ class Installation:
                     if prior is not None:
                         (backup / path.name).write_bytes(prior)
             state = pack(dict(format=1, version=meta['version'], files=files, shortcut=SHORTCUT,
-                              link=digest(new_link), backup=identifier))
+                              link=digest(new_link), backup=identifier, pythonw=pythonw))
             apply(changes + [(self.state_path, raw, state)] + links, write)
 
     def rollback(self, write=replace):

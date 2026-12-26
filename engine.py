@@ -255,53 +255,69 @@ class Rooms:
   self.chat_views={k:v for k,v in self.chat_views.items() if k in self.outputs}
   context_views={}
   statuses=[]
-  for key,t in targets.items():
-   if key not in self.seen:
-    session=self.p.call('Target.attachToTarget',dict(targetId=key,flatten=True))['sessionId']
-    self.seen[key]=session
-   session=self.seen[key]
-   frame=self.p.call('Page.getFrameTree',{},session)['frameTree']['frame']
-   if not accepted(frame['url']):
+  for key in targets:
+   try:
+    value=self._sync_page(key,starting,context_views)
+   except (ValueError,RuntimeError,KeyError):
+    # A tab can close after Target.getTargets. Keep healthy tabs attached.
+    self.seen.pop(key,None)
     self.outputs.pop(key,None)
+    self.chat_views.pop(key,None)
+    context_views.pop(key,None)
     continue
-   ctx=self.p.call('Page.createIsolatedWorld',dict(frameId=frame['id'],worldName='Sunroom.Appearance.v2'),session)['executionContextId']
-   if key in self.outputs and self.outputs[key][:2]!=(session,ctx):self.outputs.pop(key)
-   state_call='state()' if not self.chat_relay else 'state(false)'
-   result=self.evaluate(session,ctx,f"location.protocol==='app:'&&location.host==='-'&&document.head&&document.body ? globalThis.sunroom?.{state_call}||'load' : 'pending'",stage='读取主题状态')
-   if result=='load':
-    loaded=self.p.call('Runtime.evaluate',dict(contextId=ctx,expression=self.code,awaitPromise=True),session,stage='加载主题')
-    if 'exceptionDetails' in loaded:raise RuntimeError('Room initialization failed')
-    result=loaded['result'].get('value')
-    if handle:=loaded['result'].get('objectId'):
-     self.outputs[key]=(session,ctx,handle);result={}
-    elif result=='ready':result={}
-   if isinstance(result,dict):
-    mute_reply=None
-    port=self.outputs.get(key)
-    meter=not starting and self.values['contextDisplay']!='off'
-    if port and (self.chat_relay or meter):
-     view=self._output(port,'function(){return this.view()}',[])
-     if isinstance(view,dict):
-      context_chat=view.get('contextChat')
-      if meter and view.get('context') and isinstance(context_chat,str) and context_chat:
-       if view.get('contextPending'):self.context_sent.pop(key,None)
-       context_views[key]=(port,context_chat,view['epoch'])
-      if self.chat_relay:mute_reply=self.sync_chat(key,port,result,view)
-    request=result.pop('saveFonts',None)
-    reply=None
-    if request is not None:
-     reply=mute_reply or self.save_preferences(request,result.get('whisperBaseRevision'))
-    preferences_changed=reply is not None or result.get('revision')!=self.revision
-    if preferences_changed:
-     args=json.dumps([self.values,self.warning,self.revision,reply])
-     result=self.evaluate(session,ctx,'globalThis.sunroom?.fonts(...'+args+')',stage='同步主题设置')
-    # A single startup greeting across tabs and renderer replacements.
-    if not self.greeted and result.get('canGreet'):
-     self.greeted=bool(self.evaluate(session,ctx,'globalThis.sunroom?.greet()',stage='启动问候'))
-   statuses.append(result)
+   if value is not None:statuses.append(value)
   self.dispatch_context(context_views)
   if self.chat_relay:self.dispatch_chats()
   return statuses
+ def _sync_page(self,key,starting,context_views):
+  if key not in self.seen:
+   session=self.p.call('Target.attachToTarget',dict(targetId=key,flatten=True))['sessionId']
+   self.seen[key]=session
+  session=self.seen[key]
+  frame=self.p.call('Page.getFrameTree',{},session)['frameTree']['frame']
+  if not accepted(frame['url']):
+   self.outputs.pop(key,None)
+   return None
+  ctx=self.p.call('Page.createIsolatedWorld',dict(frameId=frame['id'],worldName='Sunroom.Appearance.v2'),session)['executionContextId']
+  if key in self.outputs and self.outputs[key][:2]!=(session,ctx):self.outputs.pop(key)
+  state_call='state()' if not self.chat_relay else 'state(false)'
+  result=self.evaluate(session,ctx,f"location.protocol==='app:'&&location.host==='-'&&document.head&&document.body ? globalThis.sunroom?.{state_call}||'load' : 'pending'",stage='读取主题状态')
+  if isinstance(result,dict) and key not in self.outputs:
+   # The same isolated world can survive a session reconnect. Its previous
+   # private handle is no longer usable. Recreate it without publishing it.
+   self.evaluate(session,ctx,'globalThis.sunroom?.stop?.()')
+   result='load'
+  if result=='load':
+   loaded=self.p.call('Runtime.evaluate',dict(contextId=ctx,expression=self.code,awaitPromise=True),session,stage='加载主题')
+   if 'exceptionDetails' in loaded:raise RuntimeError('Room initialization failed')
+   result=loaded['result'].get('value')
+   if handle:=loaded['result'].get('objectId'):
+    self.outputs[key]=(session,ctx,handle);result={}
+   elif result=='ready':result={}
+  if isinstance(result,dict):
+   mute_reply=None
+   port=self.outputs.get(key)
+   meter=not starting and self.values['contextDisplay']!='off'
+   if port and (self.chat_relay or meter):
+    view=self._output(port,'function(){return this.view()}',[])
+    if isinstance(view,dict):
+     context_chat=view.get('contextChat')
+     if meter and view.get('context') and isinstance(context_chat,str) and context_chat:
+      if view.get('contextPending'):self.context_sent.pop(key,None)
+      context_views[key]=(port,context_chat,view['epoch'])
+     if self.chat_relay:mute_reply=self.sync_chat(key,port,result,view)
+   request=result.pop('saveFonts',None)
+   reply=None
+   if request is not None:
+    reply=mute_reply or self.save_preferences(request,result.get('whisperBaseRevision'))
+   preferences_changed=reply is not None or result.get('revision')!=self.revision
+   if preferences_changed:
+    args=json.dumps([self.values,self.warning,self.revision,reply])
+    result=self.evaluate(session,ctx,'globalThis.sunroom?.fonts(...'+args+')',stage='同步主题设置')
+   # A single startup greeting across tabs and renderer replacements.
+   if isinstance(result,dict) and not self.greeted and result.get('canGreet'):
+    self.greeted=bool(self.evaluate(session,ctx,'globalThis.sunroom?.greet()',stage='启动问候'))
+  return result
 def probe():
  p=Pipes(sys.argv[1]);room=Rooms(p)
  try:
