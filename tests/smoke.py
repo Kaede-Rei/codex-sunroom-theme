@@ -226,6 +226,14 @@ window.cancelAnimationFrame=clearTimeout;
  if(!port.context('a',v.epoch,[90000,100000,872000000,1790000,784800000,45.5]))throw Error('extended usage');
  await sleep(80);
  const summary=chip().textContent;
+ // The label, numbers and units follow UI type changes without reloading.
+ const digit=chip().querySelector('b');
+ for(const family of ['monospace','serif']){
+  document.documentElement.style.setProperty('--font-ui-family',family);
+  if(getComputedStyle(digit).fontFamily!==family||getComputedStyle(chip()).fontFamily!==family)
+   throw Error('meter font diverged from Codex');
+ }
+ document.documentElement.style.removeProperty('--font-ui-family');
  if(!meter().hasAttribute('data-near-limit')||!['872M','1.79M','90%','≈45.5 t/s'].every(n=>summary.includes(n)))
   throw Error('bad usage summary '+summary);
  if(chip().getBoundingClientRect().top<composerBox.getBoundingClientRect().bottom||beforeHeight!==composerBox.offsetHeight)
@@ -476,12 +484,74 @@ window.cancelAnimationFrame=clearTimeout;
   throw Error('anchored composer footer covers the theme');
  if(getComputedStyle(document.querySelector('.thread-scroll-container')).maskImage==='none')throw Error('transcript top fade missing');
  if(getComputedStyle(footerFill.parentElement).backgroundImage==='none')throw Error('composer lost its own surface');
+ // No input ownership during remount. Keep the visual surface and clear the
+ // old counters even when a transient duplicate, disabled or inert input exists.
+ {
+  const checkPaint=()=>{
+   if(getComputedStyle(composerBox).backgroundImage==='none'||getComputedStyle(footerFill).backgroundColor!=='rgba(0, 0, 0, 0)'||
+      getComputedStyle(footer,'::before').backgroundImage!=='none')throw Error('native flash during submit');
+   if(sunroom.state().editorReady||port.view().context||meter())throw Error('retained actions during submit');
+  };
+  if(getComputedStyle(composerBox).transitionProperty.includes('border-color'))throw Error('native border flashes on mount');
+  const margin=getComputedStyle(composerBox).marginBlockEnd;
+  inputBox.contentEditable='false';await sleep(50);checkPaint();
+  if(getComputedStyle(composerBox).marginBlockEnd!==margin)throw Error('composer jumped during send');
+  inputBox.contentEditable='true';await sleep(55);
+  if(!sunroom.state().editorReady)throw Error('editor not restored');
+  composerBox.inert=true;await sleep(40);checkPaint();
+  composerBox.inert=false;await sleep(50);
+  const dual=inputBox.cloneNode(true);inputBox.after(dual);await sleep(45);checkPaint();
+  dual.remove();await sleep(60);
+  const temporary=document.createElement('div');
+  temporary.dataset.composerSurfaceVariant='default';
+  composerBox.replaceWith(temporary);
+  if(getComputedStyle(temporary).backgroundImage==='none')throw Error('new native surface visible before animation frame');
+  await sleep(55);
+  if(getComputedStyle(temporary).backgroundImage==='none'||sunroom.state().editorReady)throw Error('replacement flash');
+  temporary.replaceWith(composerBox);await sleep(95);
+  if(!sunroom.state().editorReady||!meter())throw Error('new composer did not resume');
+ }
  // CSS-module footers may omit both utility classes on the outer wrapper.
  const footerClasses=footer.className;
  footer.className='footer-A8ZvKV';
  if(getComputedStyle(footer,'::before').backgroundImage!=='none'||getComputedStyle(footer,'::after').backgroundColor!=='rgba(0, 0, 0, 0)')
   throw Error('native footer band visible without utility classes');
  footer.className=footerClasses;
+ // Match the real utility rail and request card without inspecting their labels.
+ {
+  const rect=composerBox.getBoundingClientRect();
+  const strip=document.createElement('div'),card=document.createElement('div');
+  const place=(el,top,height)=>{
+   el.style.cssText='position:fixed;left:'+rect.left+'px;top:'+top+'px;width:'+rect.width+'px;height:'+height+'px;background:#f5f3ed';
+  };
+  strip.dataset.composerUtilityRail='';strip.dataset.composerRailPlacement='above';
+  strip.innerHTML='<button>device</button>';
+  card.dataset.composerRequestCard='';card.dataset.codexComposerRequestNavigation='true';
+  card.innerHTML='<button role="radio" aria-checked="true">choice</button><textarea></textarea><button data-request-input-submit disabled>submit</button>';
+  const checkTop=node=>{
+   if(!mini.isConnected||Math.abs(mini.getBoundingClientRect().bottom-node.getBoundingClientRect().top)>1)
+    throw Error('pet overlaps native controls '+node.tagName+' '+mini.getBoundingClientRect().bottom+' '+node.getBoundingClientRect().top);
+  };
+  place(strip,rect.top-38,45);
+  strip.style.left=rect.left+16+'px';strip.style.width=rect.width-32+'px';
+  composerBox.before(strip);await sleep(90);
+  checkTop(strip);
+  if(miniLeft()<strip.getBoundingClientRect().left)throw Error('pet overhangs narrow rail');
+  if(getComputedStyle(strip).backgroundImage==='none')throw Error('unthemed utility rail');
+  place(card,rect.top-118,72);strip.before(card);await sleep(90);
+  checkTop(card);
+  const light=getComputedStyle(card).backgroundImage;
+  if(light==='none'||!sunroom.state().editorReady||!card.lastChild.disabled||
+     getComputedStyle(card.firstChild).backgroundColor==='rgba(0, 0, 0, 0)')throw Error('question card state or background');
+  document.documentElement.dataset.theme='dark';await sleep(75);
+  if(getComputedStyle(card).backgroundImage===light||getComputedStyle(card).backgroundImage==='none')throw Error('dark question card');
+  document.documentElement.removeAttribute('data-theme');
+  place(card,24,rect.top-70);await sleep(80);
+  if(mini.isConnected)throw Error('pet squeezed above tall card');
+  card.remove();strip.dataset.composerRailPlacement='below';place(strip,rect.bottom+8,40);await sleep(95);
+  if(!mini.isConnected||Math.abs(mini.getBoundingClientRect().bottom-rect.top-5)>1)throw Error('below rail moved pet');
+  strip.remove();await sleep(45);
+ }
  const probe=document.createElement('div');
  probe.style.cssText='position:absolute;top:0;left:0;width:260px';
  probe.innerHTML='<table><thead><tr><th>左</th><th>右</th></tr></thead><tbody><tr><td>一</td><td>二</td></tr></tbody></table>'+
@@ -500,6 +570,29 @@ window.cancelAnimationFrame=clearTimeout;
   throw Error('sidebar button touches the window frame');
  // Replace one region at a time, as a new Codex build or page transition could.
  const sidebar=document.querySelector('aside.app-shell-left-panel');
+ {
+  const rows=document.createElement('div');
+  rows.style.cssText='position:absolute;top:0;left:0;pointer-events:none';
+  const plain='<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.8125 2.1375c0 0 1 1 2 2"/></svg>';
+  rows.innerHTML='<div role="button" data-sidebar-project-mode="codex" aria-expanded="true">'+
+   '<span data-sidebar-project-drop-zone="project-icon" style="display:none">'+plain+'</span>'+
+   '<button data-avatar><svg role="img" style="color:red"><use/></svg></button></div>'+
+   '<div role="button" data-sidebar-project-mode="chatgpt" aria-expanded="true">'+
+   '<span data-sidebar-project-container-id="project:example"><span class="text-codex-icon">'+plain+'</span></span></div>';
+  const [project,linked]=rows.children,slot=project.firstElementChild,wrapper=linked.querySelector('span.text-codex-icon');
+  const kind=node=>node.querySelector('[data-sun-icon]')?.dataset.sunIcon;
+  sidebar.append(rows);await sleep(35);
+  slot.style.display='';
+  if(kind(slot)!=='folder-open'||kind(linked)!=='folder-open'||kind(project.lastElementChild))
+   throw Error('default folder missed or project status replaced');
+  project.setAttribute('aria-expanded','false');wrapper.style.color='red';await sleep(35);
+  if(kind(slot)!=='folder'||kind(linked))throw Error('folder collapse or custom color');
+  slot.dataset.projectIconCustom='';wrapper.style.color='';wrapper.querySelector('path').setAttribute('d','M0 0h12v12Z');await sleep(35);
+  if(kind(slot)||kind(linked))throw Error('custom project symbol replaced');
+  delete slot.dataset.projectIconCustom;slot.dataset.sidebarProjectKind='remote';await sleep(35);
+  if(kind(slot))throw Error('remote project marker replaced');
+  rows.remove();
+ }
  sidebar.firstElementChild.dataset.sidebarDestination='settings';
  const notice=()=>document.querySelector('[data-sun-compat-notice]');
  const confirmRegion=async(which)=>{
@@ -756,7 +849,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

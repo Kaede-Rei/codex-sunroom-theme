@@ -56,9 +56,16 @@
  }
  const project='[data-sidebar-project-mode],[data-sidebar-project-drop-zone="project-row"],[data-sidebar-project-expandable]';
  const row='.conversation,[data-thread-id],[data-conversation-id],[data-sidebar-chatgpt-conversation-key],[data-sidebar-archive-chatgpt-id]';
+ const customMark='[data-custom-icon],[data-avatar],[data-brand-icon],[data-folder-landscape],[data-project-icon-custom],[data-emoji]';
  function identity(el){
-  if(!host?.isConnected||el.closest(excluded)||el.matches('[aria-busy=true],[data-custom-icon],[data-avatar]')||
-   el.querySelector('img,picture,[data-avatar],[data-custom-icon],[data-brand-icon],svg image'))return '';
+  if(!host?.isConnected||el.closest(excluded)||el.matches('[aria-busy=true],[data-custom-icon],[data-avatar]'))return '';
+  // A trailing status, avatar or menu belongs to its own slot. Only inspect
+  // the leading project icon, even when a row has several native controls.
+  if(el.matches(project)&&sidebarHost?.contains(el)&&!el.closest(row+','+rail)){
+   if(el.matches(customMark)||!el.matches('[aria-expanded=true],[aria-expanded=false]'))return '';
+   return el.ariaExpanded==='true'?'folder-open':'folder';
+  }
+  if(el.querySelector('img,picture,[data-avatar],[data-custom-icon],[data-brand-icon],svg image'))return '';
   const inRail=el.closest(rail);
   if(!inRail&&el.closest(sidebar)&&!sidebarHost?.contains(el))return '';
   if(inRail&&!el.closest(row))return railIcon(el);
@@ -82,10 +89,6 @@
   const inSidebar=el.closest(sidebar), inHeader=el.closest(header);
   if(inSidebar||inHeader||el.classList.contains('group/sidebar-trigger')){
    if(el.closest(row))return '';
-   if(el.matches(project)){
-    if(el.dataset.sidebarProjectMode==='chatgpt'||!el.hasAttribute('aria-expanded')||el.querySelector('[data-folder-landscape],[data-project-icon-custom],[data-emoji],svg[style*=color]'))return '';
-    return el.ariaExpanded==='true'?'folder-open':'folder';
-   }
    if(el.closest(project))return '';
    const destination=el.getAttribute('data-sidebar-destination')?.replace(/^builtin:/,'');
    if(inSidebar&&['new-chat','new-thread','search','settings'].includes(destination)){
@@ -163,9 +166,33 @@
   el.removeAttribute('data-sun-icon-control');
   shown.delete(el);
  }
+ function projectIcons(el){
+  const slots=el.querySelectorAll('[data-sidebar-project-drop-zone="project-icon"],span[data-sidebar-project-container-id]');
+  if(slots.length>1)return [];
+  const slot=slots[0]||el;
+  // content-visibility:auto may skip layout until the row is scrolled into
+  // view. A single unambiguous folder does not require a size measurement.
+  if(slot!==el)observer.observe(slot,{subtree:true,attributes:true,attributeFilter:['class','style','d','role','fill']});
+  if(slot.matches(customMark)||slot.matches('[data-sidebar-project-kind=remote]')||
+     slot.querySelector(customMark+',img,picture,svg image,svg use,[role=img],[data-loading-indicator]'))return [];
+  const natives=slot.querySelectorAll('svg:not([data-sun-icon])');
+  if(natives.length!==1)return [];
+  const icon=natives[0];
+  if(icon.closest(control)!==el||icon.matches('[id],[tabindex],[aria-label],[aria-labelledby]')||icon.style.color||slot.style.color)return [];
+  // Codex renders the default folder directly. Linked ChatGPT projects
+  // wrap it like custom artwork. Accept only the two plain folder outlines
+  // in that case, leaving shared, colored and user-selected symbols intact.
+  if(el.dataset.sidebarProjectMode==='chatgpt'||icon.parentElement!==slot){
+   const wrapper=icon.parentElement;
+   if(wrapper.parentElement!==slot||!wrapper.matches('span.text-codex-icon')||wrapper.style.color||
+      !icon.matches('[viewBox="0 0 16 16"]')||
+      !icon.querySelector(':scope > path:only-of-type[fill=currentColor]:is([d^="M5.6 2.2c"],[d^="M4.8125 2.1375c"])'))return [];
+  }
+  return [icon];
+ }
  function slots(el,kind){
-  const projectSlot=el.matches(project)?el.querySelector('[data-sidebar-project-drop-zone="project-icon"]'):null;
-  const icons=[...(projectSlot||el).querySelectorAll('svg:not([data-sun-icon])')].filter(n=>
+  if(el.matches(project))return projectIcons(el);
+  const icons=[...el.querySelectorAll('svg:not([data-sun-icon])')].filter(n=>
    !n.parentElement.closest('svg')&&n.closest(control)===el&&!n.closest('[data-loading-indicator]'));
   // Codex can render an animated layer over the same static search/new-chat slot.
   // Keep the wrapper's dimensions and accessibility. Paint just one quiet glyph.
@@ -213,7 +240,7 @@
     continue;
    }
    const kind=identity(el);
-   const natives=kind&&symbols.has(kind)&&visible(el)?slots(el,kind):[];
+   const natives=kind&&symbols.has(kind)&&(el.matches(project)||visible(el))?slots(el,kind):[];
    measured.push({el,kind,natives,opening:kind==='sidebar'&&direction(el)});
   }
   for(const item of measured)render(item);
@@ -319,7 +346,8 @@
   renderAll(items);
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,
    attributeFilter:['aria-label','aria-labelledby','aria-expanded','aria-pressed','aria-busy',...maskAttrs,'title','data-tooltip','hidden','data-sidebar-destination',
-    'data-sidebar-project-mode','data-sidebar-project-expandable','data-custom-icon','data-avatar','data-brand-icon','data-turn-action-width','data-dictation-button','data-composer-voice-start','data-composer-navigation-target','data-dictation-view','data-dictation-restoring','data-dictation-recording-controls']});
+    'data-sidebar-project-mode','data-sidebar-project-expandable','data-sidebar-project-drop-zone','data-sidebar-project-kind','data-sidebar-project-container-id',
+    'data-folder-landscape','data-project-icon-custom','data-emoji','data-custom-icon','data-avatar','data-brand-icon','data-turn-action-width','data-dictation-button','data-composer-voice-start','data-composer-navigation-target','data-dictation-view','data-dictation-restoring','data-dictation-recording-controls']});
  }
  contrast.addEventListener('change',refresh);
  return {composerAction,

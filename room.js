@@ -35,7 +35,7 @@
  // Artwork coordinates. Keep the ring and its farewell sparkles beside the viewer-right horn.
  const ring={x:804,y:94};
  const editorSelector='[contenteditable="true"],[contenteditable="plaintext-only"],textarea';
- const protectedArea='[role=dialog],dialog,[role=alertdialog],[aria-modal=true],[role=menu],[role=alert],.monaco-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[class*="diff-view" i],[class*="code-editor" i],[data-mcp-app-scroll-host]:not(.thread-scroll-container),[data-app-shell-trailing-sidebar]';
+ const protectedArea='[data-composer-request-card],[data-codex-composer-request-navigation],[role=dialog],dialog,[role=alertdialog],[aria-modal=true],[role=menu],[role=alert],.monaco-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[class*="diff-view" i],[class*="code-editor" i],[data-mcp-app-scroll-host]:not(.thread-scroll-container),[data-app-shell-trailing-sidebar]';
  let main,compose,editor,shellPage=false,busy=false,dark=false,moving=false;
  let actor=null,characterMotion=options.defaults.characterMotion;
  try{actor=createCharacter?.(ctx,art,original)}catch{/* Keep the original illustration and signals if local sampling is unavailable. */}
@@ -160,21 +160,45 @@
   range.setStart(selection.focusNode,selection.focusOffset);range.collapse(true);
   return range.getClientRects()[0]?.left??editor.getBoundingClientRect().left;
  }
+ // Only native controls attached to this composer can move the pet. Never
+ // inspect message text or use a fixed height for a wrapping request card.
+ const petControls='[data-composer-utility-rail],[data-composer-request-card],[data-codex-composer-request-navigation],[class~="@container/request-card"]';
+ let petRows=[],landing=null;
+ function queueMiniLayout(){landing=null;queueMini()}
+ function petBounds(rect){
+  if(!petRows.length)return rect;
+  if(landing&&landing.x===rect.left&&landing.y===rect.top&&landing.w===rect.width)return landing.edge;
+  let edge=rect;
+  // Request cards are deliberately excluded by shown() for input ownership.
+  const rows=petRows.filter(n=>!n.closest(layoutHidden+',article,[data-turn-key],[data-message-author-role],[data-final-response],[role=menu],[data-app-shell-trailing-sidebar]')&&
+   n.checkVisibility({visibilityProperty:true,opacityProperty:true})).map(n=>n.getBoundingClientRect()).filter(r=>
+   r.height>0&&r.top<rect.top&&r.bottom<=rect.top+36&&
+   Math.min(rect.right,r.right)-Math.max(rect.left,r.left)>=rect.width*.45);
+  // Attached rails tuck under the input. A separate question card may sit
+  // above that rail with a small gap. Below-input rails do not take space.
+  for(const r of rows.sort((a,b)=>b.top-a.top)){
+   if(r.bottom>=edge.top-20)edge=r;
+  }
+  landing={x:rect.left,y:rect.top,w:rect.width,edge};
+  return edge;
+ }
  function positionMini(){
   miniFrame=0;
   if(!miniOn||!valid||!compose?.isConnected||document.hidden||contrast.matches||fonts.isEditing()){pet.mount(false);mini.remove();return}
   // Keep the current pose and timers while a modal covers the pet.
   mini.style.visibility=document.querySelector('dialog[open],[aria-modal=true]')?'hidden':'';
-  const rect=compose.getBoundingClientRect(),width=rect.width<400?44:68;
-  if(rect.width<100||rect.top<42||rect.top>innerHeight||rect.right<=0||rect.left>=innerWidth){pet.mount(false);mini.remove();return}
+  const rect=compose.getBoundingClientRect(),edge=petBounds(rect),width=edge.width<400?44:68;
+  const top=edge.top===rect.top?rect.top+5:Math.floor(edge.top);
+  const start=Math.max(rect.left,edge.left)+3,end=Math.min(rect.right,edge.right)-width-3;
+  if(rect.width<100||end<start||top<width||rect.top>innerHeight||rect.right<=0||rect.left>=innerWidth||
+     top<=rect.top&&top-width<main.getBoundingClientRect().top){pet.mount(false);mini.remove();return}
   if(!mini.isConnected)document.body.append(mini);
-  const start=rect.left+3,end=rect.right-width-3;
   let left=start+(end-start)*miniPercent/100;
   if(miniMode==='follow'){
    const x=pointerX??caretX()??(start+width/2+4);
    left=Math.max(start,Math.min(end,x-width/2));
   }
-  mini.style.width=width+'px';mini.style.left=Math.round(left)+'px';mini.style.top=Math.round(rect.top+5)+'px';
+  mini.style.width=width+'px';mini.style.left=Math.round(left)+'px';mini.style.top=Math.round(top)+'px';
   mini.style.setProperty('--pet-width',width+'px');
   pet.setRoom(left-start>end-left?start-left:end-left);
   pet.mount(true);
@@ -208,8 +232,8 @@
    }
   },miniListen);
  }
- document.addEventListener('scroll',queueMini,miniListen);
- window.addEventListener('resize',queueMini,miniListen);
+ document.addEventListener('scroll',queueMiniLayout,miniListen);
+ window.addEventListener('resize',queueMiniLayout,miniListen);
  function useEditor(next){
   if(next===editor)return;
   editor?.removeEventListener('input',input);
@@ -246,8 +270,8 @@
   for(const el of [pic,fx])el.style.maskImage=blend?'linear-gradient(90deg,transparent,#000 '+(10-8.1*blend)+'%,#000 '+(93+5.1*blend)+'%,transparent)':'';
  }
  let layoutKey='';
- const size=new ResizeObserver(()=>{layout();queueMini()});
- const composerSize=new ResizeObserver(queueMini);
+ const size=new ResizeObserver(()=>{layout();queueMiniLayout()});
+ const composerSize=new ResizeObserver(queueMiniLayout);
  function layout(){
   const backing=stage.parentElement;
   if(!main||!backing)return;
@@ -315,9 +339,28 @@
   try{wind=createEnvironment?.(ctx,g,art)}catch{}
   release(old);drawArt(ctx,art);dirty=true;moving=false;
  }
+ // Sending can make the editor inert, remove it, or briefly mount two.
+ // Keep only the last known surface paint and spacer through one transition.
+ // This never supplies an editor, a thread ID or controls to the action logic.
+ let paintBox=null,paintTimer=0,paintSpace=false;
+ function paintDuringSwap(host,box){
+  if(box||!host||host!==main){
+   clearTimeout(paintTimer);paintTimer=0;
+   paintBox=box;paintSpace=false;
+  }else if(paintBox&&!paintTimer){
+   paintSpace=!!paintBox.querySelector(':scope > [data-sun-context]');
+   paintTimer=setTimeout(()=>{paintBox=null;paintTimer=0;scheduleSync()},500);
+  }
+  if(!paintBox)return;
+  mark(host,'data-sun-composer-frame');
+  if(!box&&host.contains(paintBox)&&!paintBox.closest(protectedArea+',[data-app-shell-active-page=false]')){
+   mark(paintBox,'data-sun-composer-paint');
+   if(paintSpace)mark(paintBox,'data-sun-composer-space');
+  }
+ }
  function sync(){
   if(document.hidden)return;
-  queueMini();
+  queueMiniLayout();
   // Only the unambiguous visible composer can own a signal. Nested layout wrappers count once.
   const boxes=contrast.matches?[]:[...document.querySelectorAll(surface)].filter(el=>
    el.clientWidth>100&&shown(el)&&inView(el)&&!el.closest('.messaging-root')&&el.querySelector(editorSelector)&&el.closest('main,[role=main],[data-app-shell-main-content-layout]'));
@@ -327,6 +370,7 @@
   if(host&&(!shown(host)||host.clientHeight<280))host=null;
   // Keep the artwork mounted while the native composer is being replaced.
   const thread=contrast.matches?null:[...document.querySelectorAll(threadScroll)].find(n=>shown(n)&&inView(n)&&!n.closest('.messaging-root'));
+  if(!box&&!thread&&!contrast.matches&&paintBox&&main?.contains(paintBox)&&shown(main)&&inView(main))host=main;
   if(!box&&thread){
    const pane=thread.closest('main,[role=main]')||thread.closest('[data-app-shell-main-content-layout]');
    if(pane&&shown(pane)&&pane.clientHeight>=280)host=pane;
@@ -352,6 +396,7 @@
     !activeEditor.matches('[role=searchbox],[type=search]')&&!activeEditor.closest('[role=search],search');
   // Only attach composer styling and actions to the same surface we accepted for input.
   if(!unique)box=null;
+  paintDuringSwap(host,box);
   const sides=host?[...document.querySelectorAll(sidebarRoots)].filter(visibleSidebarNode):[];
   const outerSides=sides.filter(side=>!sides.some(other=>other!==side&&other.contains(side)));
   const side=outerSides.length===1?outerSides[0]:null;
@@ -378,9 +423,14 @@
   const contextChanged=canMeasure!==contextLayout;
   contextLayout=canMeasure;
   if(contextChanged&&!contextLayout)meter.clear();
-  if(box!==compose){
+  // Keep pointer/caret tracking independent of control discovery and layout.
+  const scope=box?.closest('[data-app-shell-active-page]')||host;
+  const rows=miniOn&&box&&scope?[...scope.querySelectorAll(petControls)].filter(n=>host.contains(n)&&!n.contains(box)):[];
+  if(box!==compose||rows.length!==petRows.length||rows.some((row,i)=>row!==petRows[i])){
    composerSize.disconnect();
    if(box)composerSize.observe(box);
+   petRows=rows;
+   for(const row of petRows)composerSize.observe(row);
   }
   selected=selection;compose=box;valid=unique;
   shellPage=page;
@@ -557,7 +607,7 @@
    if(!document.hidden){sync();fonts.sync()}
   });
  }
- const regions=[surface,sidebarRoots,current,shellWorkspace,shellContent,messenger,
+ const regions=[surface,petControls,sidebarRoots,current,shellWorkspace,shellContent,messenger,
   '[id^=appearance-]','[data-settings-search-entry^=appearance-]',
   '[data-composer-leading-controls]','[data-composer-trailing-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
@@ -566,6 +616,8 @@
    const target=r.target;
    if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
    if(r.type==='attributes'){
+    if(petRows.includes(target)&&!target.matches(petControls)){scheduleSync();return}
+    if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&petRows.some(row=>target.contains(row)))queueMiniLayout();
     // The app resizes / hides the active column via inline styles. Also
     // catch a hidden ancestor becoming visible after ownership was released.
     if(r.attributeName==='style'&&target!==editor&&!target.contains(compose)&&
@@ -613,7 +665,7 @@
  window.navigation?.addEventListener('currententrychange',navigate);
  observer.observe(root,{attributes:true,attributeFilter:['class','data-theme','data-color-mode','lang']});
  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
+  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
  window.addEventListener("resize",scheduleSync);
  const timer=setInterval(scheduleSync,65000);sync();fonts.sync();wakeDraw();
  const reset=()=>{clearState();pet.motionChanged();fonts.previewMotionChanged();dirty=true;sync()};motion.addEventListener('change',reset);contrast.addEventListener('change',reset);
@@ -628,7 +680,7 @@
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
   window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
-  clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();motion.removeEventListener('change',reset);
+  clearTimeout(paintTimer);clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};

@@ -17,17 +17,16 @@
 [data-sun-room][data-sun-pos]{position:relative!important}
 [data-sun-room] [data-sun-clear]{background-color:transparent!important;background-image:none!important}
 /* Let the wallpaper show through the native thread footer's decorative fade and fill. */
-:is([data-sun-composer],[data-sun-composer-footer]) [aria-hidden=true].absolute.pointer-events-none:is([class^="background-"],[class*=" background-"]):is(.bg-surface,.from-surface){
+:is([data-sun-composer],[data-sun-composer-footer],[data-sun-composer-paint],[data-sun-composer-frame] [data-thread-composer-backdrop]) [aria-hidden=true].absolute.pointer-events-none:is([class^="background-"],[class*=" background-"]):is(.bg-surface,.from-surface){
  background:transparent!important
 }
 /* The anchored footer paints a surface-colored band starting halfway down.
    Current shells use a CSS module and sometimes nest the scroll footer. Keep
    the native anchors, menus and hit targets intact. */
-[data-sun-room] :is([class^="footer-"],[class*=" footer-"]):has([data-thread-composer-backdrop]):has([data-sun-composer])::before,
-[data-sun-room] :is([class^="footer-"],[class*=" footer-"]):has([data-thread-composer-backdrop]):has([data-sun-composer])::after,
-[data-sun-room] .absolute.pointer-events-none:has(> [data-sun-composer-footer] [data-sun-composer])::before,
-[data-sun-room] .absolute.pointer-events-none:has(> [data-sun-composer-footer] [data-sun-composer])::after{
- background:none!important
+[data-sun-composer-frame] :is([class^="footer-"],[class*=" footer-"]):has([data-thread-composer-backdrop]),
+[data-sun-composer-frame] .absolute.pointer-events-none:has(> [data-thread-scroll-footer] [data-thread-composer-backdrop]),
+[data-sun-room] .absolute.pointer-events-none:has(> [data-sun-composer-footer] [data-sun-composer]){
+ &::before,&::after{background:none!important}
 }
 [data-sun-decor]{
  position:absolute!important;inset:var(--sun-wallpaper-inset,0)!important;z-index:-1!important;pointer-events:none!important;
@@ -89,28 +88,47 @@ html:not([data-sun-dark]) [data-sun-palette][data-sun-room=night]{--sun-bubble:#
 html[data-sun-dark] [data-sun-palette][data-sun-room=dawn]{--sun-bubble:#42324b;--sun-code-top:#332740;--sun-accent:#ffdcf5}
 html[data-sun-dark] [data-sun-palette][data-sun-room=sunset]{--sun-bubble:#48313c;--sun-code-top:#352839;--sun-accent:#ffdccb}
 html[data-sun-dark] [data-sun-palette][data-sun-room=night]{--sun-bubble:#273455;--sun-code-top:#192441;--sun-accent:#ccdfff}
-[data-sun-room] [data-sun-composer]{
+/* Native chrome can remount before the next animation frame. Paint only
+   recognized chat surfaces in the active pane, even during an editor swap. */
+[data-sun-room] :is([data-sun-composer],[data-sun-composer-paint],
+ :where([data-sun-composer-frame] :is([data-thread-composer-backdrop],[data-chatgpt-composer],[data-composer-placement=home])
+ [data-composer-surface-variant]:not(:has([data-sun-composer])):not(:is(dialog,[role=dialog],[data-composer-request-card],.messaging-root,[data-message-author-role],[data-terminal],[data-diff-view],[data-app-shell-active-page=false]) *))){
  --composer-layout-surface-background:var(--sun-glass-solid)!important;
  --composer-layout-surface-fill:transparent!important;
  --composer-layout-surface-shadow:none!important;
  --composer-layout-surface-backdrop-filter:none!important;
  border:1px solid transparent!important;border-radius:23px!important;
  background:linear-gradient(var(--sun-glass-solid),var(--sun-glass-solid)) padding-box,var(--sun-edge) border-box!important;
- box-shadow:inset 0 1px 0 var(--sun-glint),0 9px 28px -12px var(--sun-depth)!important
+ box-shadow:inset 0 1px 0 var(--sun-glint),0 9px 28px -12px var(--sun-depth)!important;
+ @supports (backdrop-filter:blur(1px)){
+  background:linear-gradient(145deg,var(--sun-glass-top),var(--sun-glass-bottom)) padding-box,var(--sun-edge) border-box!important;
+  backdrop-filter:blur(8px) saturate(108%)
+ }
+ & :is([class*="ComposerSurface-"],.composer-surface-chrome){
+  background:transparent!important;box-shadow:none!important
+ }
 }
-/* The native composer paints its own surface over the outer layout. */
-[data-sun-room] [data-sun-composer] :is([class*="ComposerSurface-"],.composer-surface-chrome){
- background:transparent!important;box-shadow:none!important
+/* The device/project rail and the question prompt are separate native
+   surfaces. Preserve their scrolling, keyboard focus and disabled controls. */
+@media (forced-colors:none){
+ [data-sun-room] [data-composer-utility-rail]:not(:is(dialog,[role=dialog],[data-message-author-role]) *){
+  background:linear-gradient(108deg,var(--sun-glass-bottom),var(--sun-glass-top))!important;
+  border-color:var(--sun-code-line);color:var(--sun-ink)
+ }
+ [data-sun-room] [data-composer-request-card]:is([data-codex-composer-request-navigation],[class~="@container/request-card"],:has([data-request-input-submit])):not(:is(dialog,[role=dialog],[data-message-author-role],[data-terminal],[data-diff-view]) *){
+  color:var(--sun-ink);background:linear-gradient(135deg,var(--sun-glass-top),var(--sun-glass-bottom)),var(--sun-glass-solid)!important;
+  border-color:var(--sun-code-line)!important;
+  box-shadow:inset 0 1px 0 var(--sun-glint),0 6px 20px -12px var(--sun-depth);
+  & button:is([role=radio],[role=checkbox]):enabled:hover{background-color:color-mix(in srgb,var(--sun-halo-edge) 11%,transparent)}
+  & button:is([role=radio],[role=checkbox])[aria-checked=true]{background-color:color-mix(in srgb,var(--sun-halo-edge) 20%,transparent)}
+  & button[data-request-input-submit]:enabled:not([aria-disabled=true],[aria-busy=true]){
+   background:linear-gradient(130deg,#426bad,#7053b2);color:#fff
+  }
+ }
 }
 [data-sun-room] [data-sun-composer] [data-composer-navigation-target="add-context"]{
  color:var(--sun-accent)!important;background-color:var(--sun-bubble)!important;
  box-shadow:inset 0 0 0 1px var(--sun-bubble-line)
-}
-@supports (backdrop-filter:blur(1px)){
- [data-sun-room] [data-sun-composer]{
-  background:linear-gradient(145deg,var(--sun-glass-top),var(--sun-glass-bottom)) padding-box,var(--sun-edge) border-box!important;
-  backdrop-filter:blur(8px) saturate(108%)
- }
 }
 [data-sun-room] [data-sun-composer]:focus-within:not([data-sun-composer-busy]){
  border-color:var(--sun-halo-edge)!important;
@@ -123,7 +141,7 @@ html[data-sun-dark] [data-sun-palette][data-sun-room=night]{--sun-bubble:#273455
 [data-sun-composer][data-sun-composer-pos]{position:relative}
 /* Leave the native editor at its intrinsic height. The compact strip sits
    in reserved space, outside the rounded surface and its button hit areas. */
-[data-sun-room] [data-sun-composer]:has(> [data-sun-context]){
+[data-sun-room] :is([data-sun-composer]:has(> [data-sun-context]),[data-sun-composer-space]){
  margin-block-end:36px!important;overflow:visible!important
 }
 [data-sun-context]{
@@ -134,8 +152,10 @@ html[data-sun-dark] [data-sun-palette][data-sun-room=night]{--sun-bubble:#273455
 html[data-sun-dark] [data-sun-context]{
  --meter-bg:#28283cf5;--meter-ink:#f4f1ff;--meter-label:#c7c5dc;--meter-rule:#96766f;--meter-warn:#ffbe72
 }
+[data-sun-context],[data-sun-context-tip]{font-family:var(--font-ui-family,var(--font-sans,inherit))}
 [data-sun-context]>span,[data-sun-context-tip]{
- font:400 12px/1.5 "Microsoft YaHei UI","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:normal
+ font-style:inherit;font-weight:400;font-size:12px;line-height:1.5;
+ font-variant-numeric:tabular-nums;letter-spacing:normal
 }
 [data-sun-context]>span{
  display:inline-flex;flex:none;align-items:center;padding:4px 1px;border-radius:999px;
@@ -146,7 +166,7 @@ html[data-sun-dark] [data-sun-context]{
 [data-sun-context] [data-stat]{display:inline-flex;gap:5px;align-items:center;padding-inline:10px;height:19px}
 [data-sun-context] [data-stat]:not([hidden])~[data-stat]{border-inline-start:1px solid var(--meter-rule)}
 [data-sun-context] [hidden],[data-sun-context] [data-stat]>span:empty{display:none!important}
-[data-sun-context] b{font:700 13px/1.4 "Arial","Microsoft YaHei UI",sans-serif;color:var(--meter-ink)}
+[data-sun-context] b{font-family:inherit;font-style:inherit;font-weight:650;font-size:13px;line-height:1.4;color:var(--meter-ink)}
 [data-sun-context] i{
  width:13px;height:13px;border-radius:50%;
  background:conic-gradient(var(--sun-link) var(--sun-used),color-mix(in srgb,var(--sun-halo-edge) 33%,transparent) 0);
@@ -169,7 +189,8 @@ html[data-sun-dark] [data-sun-context-tip]{background:#262d43;border-color:#535f
 html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
 [data-sun-input-glow]{position:absolute;inset-block-start:8px;inset-inline-end:10px;width:24px;height:12px;pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
- [data-sun-composer]{transition:box-shadow 170ms ease,border-color 170ms ease}
+ /* Never interpolate the native border color into a newly mounted surface. */
+ [data-sun-composer]{transition:box-shadow 170ms ease}
  [data-sun-input-glow]::before,[data-sun-input-glow]::after{
   content:"";width:4px;height:4px;border-radius:50%;position:absolute;inset:5px 3px auto auto;
   background:var(--sun-spark);box-shadow:0 0 6px var(--sun-spark);animation:sun-input-drift 395ms ease-out both

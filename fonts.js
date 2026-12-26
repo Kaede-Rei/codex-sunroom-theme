@@ -240,6 +240,7 @@
   for(const k of ['ui','body'])ensure(document,saved[k]);
   const font=k=>stack(k,saved[k]);
   rule(ui+exclude,{'font-family':font('ui')});
+  rule(':is([data-sun-context],[data-sun-context-tip])',{'font-family':font('ui')});
   rule(':is('+prose+')'+exclude,{'font-family':font('body'),'font-size':saved.size&&saved.size+'px','line-height':saved.leading});
   rule(chat+' :is(h1,h2,h3,h4,h5,h6)'+exclude,{'font-family':font('body')});
   if(saved.body==='SunroomCloudRound'&&Object.hasOwn(originals,saved.body)){
