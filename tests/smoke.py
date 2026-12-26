@@ -195,8 +195,20 @@ window.cancelAnimationFrame=clearTimeout;
  if(!v.context||!port.context('a',v.epoch,[32001,100000]))throw Error('missing current context');
  await sleep(60);
  if(chip().innerText.trim()!=='32%'||!chip().getAttribute('aria-label').includes('32,001'))throw Error('compact context');
+ // The strip is outside the native surface and never steals typing space.
+ const beforeHeight=composerBox.offsetHeight;
+ if(!port.context('a',v.epoch,[90000,100000,872000000,1790000,784800000,45.5]))throw Error('extended usage');
+ await sleep(80);
+ const summary=chip().textContent;
+ if(!meter().hasAttribute('data-near-limit')||!['872M','1.79M','90%','≈45.5 t/s'].every(n=>summary.includes(n)))
+  throw Error('bad usage summary '+summary);
+ if(chip().getBoundingClientRect().top<composerBox.getBoundingClientRect().bottom||beforeHeight!==composerBox.offsetHeight)
+  throw Error('strip inside editor');
+ if(port.context('a',v.epoch,[8,10,1,2,2,1])||port.context('a',v.epoch,[8,10,1,2,1,-1]))throw Error('invalid usage');
+ if(!port.context('a',v.epoch,[32001,100000])||meter().hasAttribute('data-near-limit'))throw Error('reset threshold');
+ await sleep(50);
  // Model the paired accessibility attributes placed outside a menu or image
- // preview. Keep the very same nodes across the periodic 650 ms reconciliation.
+ // preview. Keep the very same nodes during event-driven reconciliation.
  const shell=document.querySelector('#shell');
  const kept=['[data-sun-decor]','[data-sun-icon]','[data-sun-fonts]','[data-sun-mini-girl]','[data-sun-context]']
   .map(selector=>document.querySelector(selector));

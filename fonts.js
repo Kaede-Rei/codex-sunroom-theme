@@ -56,13 +56,13 @@
  <h3 id="context-title">${label('上下文占用','Context window')}</h3>
  <div id="context-display" role="radiogroup" aria-labelledby="context-title">
  <label><input type="radio" name="context-display" value="off">${label('关闭','Off')}</label>
- <label><input type="radio" name="context-display" value="compact">${label('简略','Compact')}</label>
- <label><input type="radio" name="context-display" value="detailed">${label('详细','Detailed')}</label>
+ <label><input type="radio" name="context-display" value="compact">${label('统计条','Stats')}</label>
+ <label><input type="radio" name="context-display" value="detailed">${label('含剩余量','With remaining')}</label>
  </div>
  <div class="context-sample"><small>${label('示例','Preview')}</small>
  <span id="context-none">${label('输入框旁不显示用量','Hidden from the composer')}</span>
- <span id="context-example"><i aria-hidden="true"></i><span>${label('上下文','Context')}</span><b>32%</b><span>32k / 100k</span><span>${label('剩余 68k','68k left')}</span></span></div>
- <small>${label('跟随 Codex 更新当前聊天的用量。悬停或聚焦圆环可查看准确数字。','Updates with Codex for this chat. Hover or focus the ring for exact token counts.')}</small>
+ <span id="context-example"><strong>${label('输入','In')} 8.2M　${label('输出','Out')} 91k　${label('缓存命中','Cache')} 94%</strong><i aria-hidden="true"></i><span>${label('上下文','Context')}</span><b>32%</b><span>32k / 100k</span><span>${label('剩余 68k','68k left')}</span></span></div>
+ <small>${label('输入框下方显示本会话累计输入、输出、缓存命中和估算速率。悬停或聚焦可查看明细。','The bar below the composer shows thread totals, cache hits and estimated throughput. Hover or focus for details.')}</small>
  </section>
  <div class="appearance">
  <label>${label('图标风格','Icon style')}<select id="icon-style"><option value="sunroom">${label('云窗','Cloud Window')}</option><option value="native">${label('原生','Codex')}</option></select></label>
@@ -74,7 +74,7 @@
  </section>
  <section id="pane-dragon" role="tabpanel" aria-labelledby="tab-dragon" hidden>
  <div class="paper dragon-options">
- <label class="check"><input id="mini-dragon" type="checkbox">${label('输入框小龙娘','Little dragon on the composer')}</label>
+ <label class="check"><input id="mini-dragon" type="checkbox">${label('输入框白龙娘 · GPT-chan','GPT-chan on the composer')}</label>
  <div class="mini-dragon-position">
  <label>${label('小龙娘位置','Dragon position')}<select id="mini-dragon-position"><option value="follow">${label('跟随光标','Follow the cursor')}</option><option value="left">${label('固定靠左','Left')}</option><option value="center">${label('固定居中','Center')}</option><option value="right">${label('固定靠右','Right')}</option><option value="manual">${label('手动调节','Custom')}</option></select></label>
  <label hidden>${label('水平位置','Horizontal position')} <output id="mini-dragon-value" for="mini-dragon-percent"></output><input id="mini-dragon-percent" type="range" min="0" max="100" step="1" aria-label="${label('水平位置','Horizontal position')}"></label>
@@ -85,7 +85,7 @@
  <div class="preview-track" aria-hidden="true"><div id="preview-pet"></div></div>
  <div class="preview-actions"><button type="button" data-pose="wave">${label('挥手','Wave')}</button><button type="button" data-pose="walk">${label('散步','Walk')}</button><button type="button" data-pose="jump">${label('跳起转圈','Jump and spin')}</button><button type="button" data-pose="nap">${label('打盹','Nap')}</button><button type="button" data-pose="stretch">${label('伸懒腰','Stretch')}</button></div>
  </section>
- <div class="paper dragon-options"><h3>${label('背景小龙娘','Window companion')}</h3>
+ <div class="paper dragon-options"><h3>${label('窗边的 GPT-chan','Window companion')}</h3>
  <label class="check"><input id="character-motion" type="checkbox">${label('角色动态','Character animation')}</label>
  <label class="check"><input id="interaction" type="checkbox">${label('陪伴互动','Companion interactions')}</label>
  <label class="check"><input id="follow-pointer" type="checkbox">${label('鼠标视线跟随','Look toward the pointer')}</label>

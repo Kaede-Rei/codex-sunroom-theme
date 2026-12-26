@@ -1,0 +1,10 @@
+# The Windows installer verifies the exact runtime bytes, including upstream CRLF files.
+# Do not rewrite mixed line endings or apply core.autocrlf to packaged files.
+/*.py -text
+/*.js -text whitespace=cr-at-eol
+/*.css -text whitespace=cr-at-eol
+/*.svg -text
+/*.txt -text
+/LICENSE -text
+/sunroom-fontpack.json -text
+/runtime.json text eol=lf

@@ -77,6 +77,31 @@ class ContextCheck(unittest.TestCase):
         self.a.unlink()
         self.assertIsNone(self.reader.read(self.chat))
 
+    def test_counters_and_throughput(self):
+        def record(second, output, cached=750, inputs=1000):
+            return json.dumps(dict(
+                timestamp=f'2026-12-26T10:00:{second:02d}.000Z', type='event_msg',
+                payload=dict(type='token_count', info=dict(
+                    model_context_window=2000, last_token_usage=dict(total_tokens=812),
+                    total_token_usage=dict(input_tokens=inputs, output_tokens=output,
+                                           cached_input_tokens=cached))))).encode() + b'\n'
+        self.a.write_bytes(record(2, 125))
+        self.reader.read(self.chat)
+        self.assertEqual(self.reader.packet(self.chat), (812, 2000, 1000, 125, 750, None))
+        self.append(record(4, 185))
+        self.assertEqual(self.reader.packet(self.chat), (812, 2000, 1000, 185, 750, 30))
+        self.reader.retain(set())
+        self.reader.read(self.chat)
+        self.assertEqual(self.reader.packet(self.chat)[5], 30)
+        self.append(line('event_msg', type='task_started') + record(6, 280))
+        self.assertIsNone(self.reader.packet(self.chat)[5])
+        self.append(record(8, 100, 1001))
+        self.assertEqual(self.reader.packet(self.chat)[4:], (None, None))
+        self.append(record(9, 101, True, inputs=False))
+        self.assertEqual(self.reader.packet(self.chat)[2:5], (None, 101, None))
+        self.append(record(11, 200) + line('compacted') + record(13, 240))
+        self.assertIsNone(self.reader.packet(self.chat)[5])
+
     def test_partial_measurements_and_unavailable_file(self):
         self.assertEqual(self.append(count(2900, None)), (2900, None))
         self.assertEqual(self.reader.packet(self.chat), (2900, None))

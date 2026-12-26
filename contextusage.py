@@ -1,6 +1,7 @@
-"""Read only the current local thread's most recent context-window measurement."""
+"""Read bounded, per-thread context and token counters. Never retain chat text."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import closing
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -38,17 +39,48 @@ def measurement(line):
             return None
         # Some restored histories contain a count but no capacity. Keep that
         # separate from a measured percentage, and never invent a denominator.
-        if window is None:
-            return used, None
-        if type(window) is int and 0 < window <= MAX_SAFE_INTEGER:
-            return min(used, window), window
+        if window is not None:
+            if type(window) is not int or not 0 < window <= MAX_SAFE_INTEGER:
+                return None
+            used = min(used, window)
+        totals = info.get('total_token_usage')
+        if not isinstance(totals, dict):
+            return used, window
+
+        def counter(key):
+            value = totals.get(key)
+            return value if type(value) is int and 0 <= value <= MAX_SAFE_INTEGER else None
+
+        inputs, outputs = counter('input_tokens'), counter('output_tokens')
+        cached = counter('cached_input_tokens')
+        if inputs is None or (cached is not None and cached > inputs):
+            cached = None
+        if inputs is None and outputs is None:
+            return used, window
+        try:
+            stamp = datetime.fromisoformat(record.get('timestamp', ''))
+            ms = int(stamp.timestamp() * 1000) if stamp.tzinfo else None
+        except (ValueError, TypeError, OverflowError, OSError):
+            ms = None
+        return used, window, inputs, outputs, cached, None, ms
     except (KeyError, TypeError, ValueError, RecursionError):
         pass
     return None
 
 
+def with_rate(current, previous):
+    """Wall-clock throughput, not raw decoding speed. Never bridge a reset."""
+    if not previous or len(previous) != 7 or previous[3] is None or previous[6] is None:
+        return current
+    delta, elapsed = current[3] - previous[3], current[6] - previous[6]
+    if delta <= 0 or not 250 <= elapsed <= 120000:
+        return current
+    return (*current[:5], round(delta * 1000 / elapsed, 1), current[6])
+
+
 def latest(stream, start, size, previous):
-    """Search new bytes backwards, stopping at the first relevant complete line."""
+    """Use at most two adjacent measurements, including the previous poll."""
+    newest = None
     floor = max(start, size - MAX_TAIL)
     pos, end, suffix = size, None, b''
     while pos > floor:
@@ -68,8 +100,15 @@ def latest(stream, start, size, previous):
         lines[-1] += suffix
         for i in range(len(lines) - 1, -1 if pos == start else 0, -1):
             if RECORD.match(lines[i][:512]):
-                return end, measurement(lines[i])
+                value = measurement(lines[i])
+                if newest is not None:
+                    return end, with_rate(newest, value)
+                if not value or len(value) != 7 or value[3] is None or value[6] is None:
+                    return end, value
+                newest = value
         suffix = lines[0][:BLOCK + 1]
+    if newest is not None:
+        return end, with_rate(newest, previous if floor == start else None)
     # Do not retain raw line fragments between ticks. Revisit an unfinished line
     # from its start after the writer appends a newline.
     return end if end is not None else start, previous if floor == start else None
@@ -155,7 +194,8 @@ class ContextUsage:
         value = self.read(chat, timeout=.002)
         if value is None and chat in self.retry_at:
             return 'unavailable'
-        return value
+        # Do not send the internal time anchor to the page.
+        return value[:6] if value else None
 
     def retain(self, chats):
         for chat in self.pending.keys() - chats:

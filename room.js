@@ -165,13 +165,13 @@
   if(!miniOn||!valid||!compose?.isConnected||document.hidden||contrast.matches||fonts.isEditing()){pet.mount(false);mini.remove();return}
   // Keep the current pose and timers while a modal covers the pet.
   mini.style.visibility=document.querySelector('dialog[open],[aria-modal=true]')?'hidden':'';
-  const rect=compose.getBoundingClientRect(),width=rect.width<400?42:52;
+  const rect=compose.getBoundingClientRect(),width=rect.width<400?44:68;
   if(rect.width<100||rect.top<42||rect.top>innerHeight||rect.right<=0||rect.left>=innerWidth){pet.mount(false);mini.remove();return}
   if(!mini.isConnected)document.body.append(mini);
   const start=rect.left+3,end=rect.right-width-3;
   let left=start+(end-start)*miniPercent/100;
   if(miniMode==='follow'){
-   const x=pointerX??caretX()??(rect.left+rect.width/2);
+   const x=pointerX??caretX()??(start+width/2+4);
    left=Math.max(start,Math.min(end,x-width/2));
   }
   mini.style.width=width+'px';mini.style.left=Math.round(left)+'px';mini.style.top=Math.round(rect.top+5)+'px';
@@ -478,7 +478,7 @@
   if(active&&!busy&&!whispers.retained())whispers.clear();
   const changed=busy!==active;busy=active;
   if(changed||layoutChanged||contextChanged)refreshChatView();
-  if(contextLayout)meter.queue();
+  if(contextLayout&&(layoutChanged||contextChanged))meter.queue();
   // Stop disappearing is not proof of success. Never infer a celebration.
   if(!valid||!focused||motion.matches||document.hidden||!interaction||stale||(stops.length&&!active))companion.reset(elapsed);
   companion.signal(elapsed,busy);
@@ -507,7 +507,7 @@
   wasStill=still;
   const hasSignal=anchoredArt&&(view.alpha>0||view.burst>=0&&view.burst<1);
   if(!force&&!animate&&!breeze&&(!signalMoves||!hasSignal&&!wasSignal)){previous=null;return}
-  if(!force&&(still||t-lastFrame<(quick?16:animate||breeze?47:busy?55:95)))return;
+  if(!force&&(still||t-lastFrame<(!focused?160:quick?16:animate||breeze?47:busy?55:95)))return;
   lastFrame=t;dirty=false;
 
   if(!clock){if(art)drawArt(ctx,art);clock='painted';expand()}
@@ -544,17 +544,34 @@
  function navigate(){
   stale=stopControl||stale;clearState();sync();
  }
- // React to control or pane replacement before paint. Never observe character data.
+ // Coalesce mutations from one native render. Do not watch streamed text.
+ let syncFrame=0;
+ function scheduleSync(){
+  if(!syncFrame&&!document.hidden)syncFrame=requestAnimationFrame(()=>{
+   syncFrame=0;
+   if(!document.hidden){sync();fonts.sync()}
+  });
+ }
+ const regions=[surface,sidebarRoots,current,shellWorkspace,shellContent,messenger,
+  '[data-composer-leading-controls]','[data-composer-trailing-controls]',
+  '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
  const observer=new MutationObserver(records=>{
   for(const r of records){
-   if(r.target.closest?.('[data-sun-context]'))continue;
+   const target=r.target;
+   if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
    if(r.type==='attributes'){
-    if(r.attributeName==='aria-current'||r.target===main||r.target===compose||r.target===editor||
-       r.target.matches(surface+',main,[role=main],[data-app-shell-main-content-layout]')||r.target.contains(compose)||compose?.contains(r.target)&&!editor?.contains(r.target)){sync();return}
+    if(r.attributeName==='style'&&!target.matches(sidebarRoots+','+surface))continue;
+    if(r.attributeName==='class'&&target.closest('[data-message-author-role],pre,code')&&!target.matches(surface))continue;
+    if(target===main||target===compose||target===editor||target.contains(compose)||
+       target.matches(regions+',aside,[data-sun-sidebar],[data-sun-native-region]')||target===root||
+       compose?.contains(target)&&!editor?.contains(target)||
+       r.attributeName==='aria-current'||r.attributeName==='data-app-action-sidebar-thread-active'){
+     scheduleSync();return
+    }
    }else if((main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)||
-      [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sun-icon],[data-sun-input-glow]')&&
-       (n.matches(surface+','+current)||n.querySelector(surface+','+current)||compose?.contains(r.target)&&!editor?.contains(r.target)&&
-        (n.matches('button,'+editorSelector)||n.querySelector('button,'+editorSelector))))){sync();return}
+      [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sun-icon],[data-sun-input-glow],[data-sun-context],[data-sun-fonts]')&&
+       (n.matches(regions)||n.querySelector(regions)||compose?.contains(target)&&!editor?.contains(target)&&
+        (n.matches('button')||n.querySelector('button'))))){scheduleSync();return}
   }
  });
  let testComposer=()=>['请从本地聊天内打开设置。','Open settings from a local chat.'];
@@ -581,9 +598,11 @@
  window.addEventListener('blur',resume);window.addEventListener('focus',resume);
  document.addEventListener('visibilitychange',resume);
  window.navigation?.addEventListener('currententrychange',navigate);
+ observer.observe(root,{attributes:true,attributeFilter:['class','data-theme','data-color-mode','lang']});
  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-  attributeFilter:['aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
- let timer=setInterval(()=>{if(!document.hidden){fonts.sync();sync()}},650);sync();fonts.sync();wakeDraw();
+  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
+ window.addEventListener("resize",scheduleSync);
+ const timer=setInterval(scheduleSync,65000);sync();fonts.sync();wakeDraw();
  const reset=()=>{clearState();pet.motionChanged();fonts.previewMotionChanged();dirty=true;sync()};motion.addEventListener('change',reset);contrast.addEventListener('change',reset);
  let closePrivateOutput;
  globalThis.sunroom={greet,...(options.sample||options.study?{armWhisper:whispers.arm,showWhisper:whispers.show,cancelWhisper:whispers.clear}:{}),state:(diagnostics=true)=>({canGreet:!greeted&&editorAvailable()&&focused&&!document.hidden&&ready,
@@ -595,6 +614,7 @@
   window.removeEventListener('blur',resume);window.removeEventListener('focus',resume);
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
+  window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
   clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
@@ -730,7 +750,11 @@
     pet.update(samePage?thread:'',!!(samePage&&thread&&(status==='in_progress'||busy&&stopControl?.isConnected)),
                turn,final&&(!status||status==='complete'||status==='completed'));
    }
-   const context=meter.track(contextChat?compose:null,editor,epoch);
+   // A new chat can display a placeholder, but must never request another
+   // thread's counters. Conflicted IDs and remote hosts still veto the meter.
+   const fresh=contextLayout&&scoped&&!document.hidden&&!rows.length&&!attached&&!last&&
+    main.matches('[class~="[container-name:home-main-content]"]')&&!main.querySelector('[data-response-update-thread]');
+   const context=meter.track(contextChat||fresh?compose:null,editor,epoch)&&!!contextChat;
    return {chat:thread,turn,epoch,contextChat,context,contextPending:context&&meter.pending(),dismissed,hasRetained:!!sharedLine,visible:available(page,last),busy,final}
   }
   let sharedLine=null,dismissed=null,lastDrawn=null;

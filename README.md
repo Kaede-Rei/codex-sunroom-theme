@@ -1,76 +1,43 @@
-<p align="center"><a href="https://www.bilibili.com/video/BV1TiCBzLEN2/"><img src="docs/gallery/cover.webp" alt="在 B 站观看晴空之室宣传片" width="960"></a></p>
+# 晴空之室 · GPT-chan
 
-<h1 align="center">晴空之室 · Sunroom</h1>
+Windows 版 Codex 的独立主题。基于 [sunmy0619 的晴空之室 v0.2.5](https://github.com/sunmy0619/codex-sunroom-theme/tree/v0.2.5)，保留窗景、字体和白龙娘，把用量统计放在输入框下方。
 
-<p align="center">给 Codex 添一扇窗。</p>
+![浅色模式下的白龙娘与会话统计条](docs/gallery/gptchan-light.png)
 
-<p align="center"><strong><a href="https://github.com/sunmy0619/codex-sunroom-theme/releases/latest">Windows 正式版</a>　·　<a href="https://github.com/sunmy0619/codex-sunroom-theme/releases?q=%22Sunroom%2DMac%22">Mac 测试版</a></strong></p>
+[深色预览](docs/gallery/gptchan-dark.png) · [窄窗口预览](docs/gallery/gptchan-narrow.png) · [完整使用手册](docs/guide.md)
 
-**Mac 用户请看这里**　在上方 Mac 测试版列表中选最新的 `Sunroom-Mac-*.zip`，请按包内的《先读我.txt》安装。面向 Apple 芯片。Mac 版仍在测试，真实登录后的聊天和悄悄话尚待验证。Intel 仅做离线测试。下文的安装命令适用于 Windows。
+预览由实际主题在模拟聊天页上渲染，文字与数值为示例。客户端更新可能改变输入框或侧栏结构。
 
-<p align="center"><strong><a href="https://www.bilibili.com/video/BV1TiCBzLEN2/">▶ 在 B 站观看宣传片</a></strong></p>
+## 安装
 
-<p align="center"><a href="#窗边预览">看预览</a>　·　<a href="https://github.com/sunmy0619/codex-sunroom-theme/releases">下载</a>　·　<a href="#安装与恢复">安装与恢复</a>　·　<a href="CHANGELOG.md">更新日志</a>　·　<a href="#english">English</a></p>
+需要微软商店版 ChatGPT / Codex、Windows 和带有 `pythonw.exe` 的 Python 3.11 或更新版本。下载 [本分支 ZIP](https://github.com/Kaede-Rei/codex-sunroom-theme/archive/refs/heads/main.zip) 或使用本仓库的本地副本。请保留完整目录，包括 `runtime.json`。
 
-## 窗边预览
+1. 在含 `manage.py` 的目录打开 PowerShell，运行 `python -B manage.py check`。它会核对运行文件、商店客户端和启动入口。
+2. 保存当前工作，从系统托盘完全退出 ChatGPT / Codex，然后运行 `python -B manage.py install`。无需管理员权限。
+3. 双击桌面上的 **晴空之室 · GPT-chan**。在本地项目里打开已有对话，等到 Codex 报告用量后查看输入框下方。设置位于「晴空之室设置 → 房间 → 上下文占用」。
 
-![白昼预览，浅色窗景下显示合成的聊天正文、代码和输入框](docs/gallery/day.webp)
+安装器将运行文件复制到 `%LOCALAPPDATA%\SunroomGPTChan`，快捷方式调用安装目录内的 `start.py`。原版的 `SunroomCandidate` 目录和官方应用文件保持不变。两个主题入口不能同时运行。启动器通过继承的匿名调试管道在应用页面加载本地脚本，请只运行你信任的版本。
 
-<details>
-<summary>天黑以后 · 深色预览</summary>
+| 操作 | 做法 |
+| --- | --- |
+| 临时用回官方界面 | 从托盘退出后，通过官方快捷方式重新打开 |
+| 更新 | 从新版本目录重新执行检查和安装。只拉取源码不会更新已安装副本 |
+| 撤销最近一次升级 | 完全退出后执行 `python -B manage.py rollback`，需要已有升级备份 |
+| 卸载 | 完全退出后执行 `python -B manage.py uninstall`，保留用户偏好和自选图 |
 
-![星夜预览，深色窗景下的同一段合成聊天](docs/gallery/night.webp)
+## 如何读统计条
 
-</details>
+- 输入和输出取当前会话累计计数。缓存命中是已缓存输入占累计输入的比例，缓存写入不计入命中。
+- 速率取同一轮相邻用量记录的输出差值除以经过的秒数，包含工具等待。仅显示间隔为 0.25 至 120 秒的有效估计。数据不足时显示「—」。
+- 上下文按最近一次用量与窗口上限计算，达到 90% 时圆环变为琥珀色。窄窗口会自动折叠部分字段，悬停或用 Tab 聚焦即可查看明细。
+- 关闭用量显示会停止读取统计。默认关闭「悄悄话」，主题和统计条不需要额外 MCP、Hook 或 API 密钥。若要单独使用悄悄话，请先看[接入说明](docs/guide.md)，该可选功能还需要 Python 的 `cryptography` 包。
 
-两张图用默认窗景渲染，聊天内容为合成示例。[换图方法](docs/guide.md#安装与启动)
+## 开发与致谢
 
-GPT Dot 也给自己设计了一套小白龙头像和动作。[看她挥手、眨眼小跳，下载完整素材包](docs/gallery/dot-white-dragon/)
+运行 `python -B tools/package.py --output dist` 生成 Windows 包。修改运行文件后，先审阅改动，再用 `python -B tools/package.py --refresh --output dist` 更新本地清单并打包。安装校验针对文件原始字节，请保留 `.gitattributes`。
 
-## 窗边可以做什么
+- [原版](https://github.com/sunmy0619/codex-sunroom-theme)提供启动、窗景、动作与本地会话识别。本分支沿用上游已集成的跨盘启动和窗口兼容修复。
+- 参考 [Sunroom Overture](https://github.com/JinYu-utokyo/sunroom-overture) 的用量预警、待更新状态和角色布局，以及 [Windows 维护版](https://github.com/wlxlx666/codex-sunroom-theme) 的事件驱动刷新策略。独立实现统计条和会话计数读取，保留上游角色尺寸随窗口收缩的行为。
+- 代码按 [MIT](LICENSE) 提供。角色设计来自 ZipZipPipe，沿用晴空之室原有二创素材。窗景、角色和包含这些素材的预览按 [CC BY-NC-SA 4.0](art-license.txt) 分享。另见[字体说明](sunroom-fonts-notice.txt)和[第三方致谢](third-party.md)。
 
-- **当前聊天的上下文占用**　输入框旁的圆环显示已用百分比。想常看剩余量，可以在「房间」里选「详细」，也能关闭。[读数说明](docs/guide.md#查看当前聊天的上下文占用)
-- **中英文设置**　在设置顶部切换语言，或跟随 Codex。
-- **她会看过来**　在「小龙娘」里打开「鼠标视线跟随」，窗边的小龙娘会跟着鼠标看。
-- **输入框边的小伙伴**　小龙娘默认跟随输入框内的鼠标和打字光标。在「小龙娘」里可以预览挥手、散步、跳起转圈、打盹和伸懒腰，也可以将她固定靠左、居中、靠右，或用滑杆选定位置，也可以单独关掉。
-- **龙角边的思考圆环**　Codex 正在生成回复时，龙角旁会亮起一个小圆环。
-- **四个时段的窗景**　晨曦、白昼、暮色和星夜可随本机时间切换，也能固定在喜欢的时段。背景不透明度可在 0–100% 之间调节，还可以只留底色。
-- **把字调舒服**　「字体」页内置云朵圆体、铃兰手札和龙角布丁，也可选本机字体。云朵圆体配合开放补字覆盖 GB 2312 全部 6763 个汉字。图标可以切回原生样式。[字体来源与许可](sunroom-fonts-notice.txt)
-- **偶尔留一句悄悄话**　在 Codex 或 ChatGPT Work 中打开已有回复的本地项目聊天，在「晴空之室设置 → 悄悄话」开启并保存后，点「连接并测试」。首次接入按提示审阅收尾钩子并重开，接着就能在当前聊天试一条真实收尾气泡。[首次连接与排查](docs/guide.md#在一个项目里试收尾悄悄话)
-
-悄悄话按项目接入。换到 Work 后没有气泡，可以先用之前接通过的同一本地项目试一次。[Work 适用范围与排查](docs/guide.md#chatgpt-work-和-codex-的悄悄话)
-
-## 安装与恢复
-
-需要 Windows、微软商店版 ChatGPT / Codex 和 Python 3.11 或更新版本（含 `pythonw.exe`）。下载 [Windows 最新正式版](https://github.com/sunmy0619/codex-sunroom-theme/releases/latest) 的 `Sunroom-v版本号.zip`，解压到新目录。保存工作，从系统托盘完全退出 ChatGPT / Codex，在有 `manage.py` 的目录运行以下命令。
-
-```powershell
-python -B manage.py check
-python -B manage.py install
-```
-
-安装完成后，双击桌面上蓝紫色小云图标「晴空之室」。从旧版升级可以直接运行新版安装命令，原有偏好和自选窗景会保留。
-
-如果旧版提示 **PermissionError**、**WinError 5** 或找不到 Codex CLI，请先升级。若仍启动失败，参考[启动排查](docs/guide.md#启动排查)。无需以管理员身份运行或更改 WindowsApps 权限。
-
-**想回到官方界面时，从托盘完全退出，再用原来的 Codex 图标打开。**
-
-拖动侧栏后窗景错位，或侧栏底部的 Skydive 按钮被挤住时，请更新到 v0.2.5 或以上。空间紧张时，晴空之室设置会让出侧栏位置，可从输入框旁的小图标或「设置 → 外观」进入。[查看排查方法](docs/guide.md#启动排查)
-
-卸载时，从托盘退出晴空之室，在解压后的目录运行下方命令。个人偏好和自选窗景会保留。[使用手册与回退方法](docs/guide.md)
-
-```powershell
-python -B manage.py uninstall
-```
-
-本次在 Windows 11、微软商店版 26.1209.2770.0 上验证了空白窗口启动。Work、Dot 等页面采用离线模拟聊天测试。晴空之室是独立第三方项目。
-
-## English
-
-[Apple silicon Mac preview](https://github.com/sunmy0619/codex-sunroom-theme/releases?q=%22Sunroom%2DMac%22) · Choose the newest `Sunroom-Mac-*.zip` and follow the enclosed guide. Signed-in chats remain unverified. Intel testing is offline only.
-
-Sunroom is a cozy theme for the Microsoft Store version of Codex on Windows. It adds a window that changes with the time of day, a little dragon companion, custom icons and fonts, and an optional whisper feature. Switch settings to English at the top of the panel. In Room, adjust background opacity and choose Compact, Detailed or Off for the local chat context meter. Preview five animations in Little Dragon. Download and extract the latest ZIP, quit Codex from the system tray, and run `python -B manage.py install` from the extracted folder. Launch it from the blue-purple cloud shortcut named 「晴空之室」. To remove Sunroom, quit it from the tray and run `python -B manage.py uninstall`. [Releases](https://github.com/sunmy0619/codex-sunroom-theme/releases)
-
-## 许可证与致谢
-
-项目代码与文档采用 [MIT](LICENSE)。窗景和小龙娘立绘采用 **CC BY-NC-SA 4.0**，角色设计来自 **ZipZipPipe**。Cloud Companion CN 补字字体采用 **SIL OFL 1.1**。[美术署名](art-license.txt) · [字体说明](sunroom-fonts-notice.txt) · [第三方致谢](third-party.md)
+本项目为社区定制版本，与 OpenAI 官方产品发布无关。

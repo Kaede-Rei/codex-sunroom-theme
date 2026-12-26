@@ -15,8 +15,8 @@ import tempfile
 
 BASE = Path(__file__).resolve().parent
 STATE = '.sunroom-install.json'
-SHORTCUT = '晴空之室.lnk'
-LEGACY_SHORTCUT = '晴空之室 · 本地候选.lnk'
+SHORTCUT = '晴空之室 · GPT-chan.lnk'
+LEGACY_SHORTCUT = '晴空之室 · GPT-chan 预览.lnk'
 ICON = 'sunroom.ico'
 
 
@@ -186,7 +186,7 @@ public static class SunroomShortcut {
         path = Path(temp) / 'sunroom.lnk'
         powershell(script, SUN08_LNK=str(path), SUN08_PY=str(pythonw),
                    SUN08_BOOT=str(folder / 'start.py'), SUN08_DIR=str(folder),
-                   SUN08_DESCRIPTION='晴空之室 · Sunroom',
+                   SUN08_DESCRIPTION='晴空之室 · GPT-chan',
                    SUN08_ICON=str(folder / icon) if icon is not None else '')
         return path.read_bytes()
 
@@ -328,6 +328,10 @@ def main():
     if sys.platform != 'win32' or sys.version_info < (3, 11):
         parser.error('需要 Windows 和 Python 3.11 或更新版本')
     if action in ('check', 'install'):
+        files = names(json.loads((BASE / 'runtime.json').read_bytes())['files'])
+        mismatched = [name for name, expected in files.items() if digest(read(BASE / name)) != expected]
+        if mismatched:
+            parser.error('运行文件与清单不符，检查文件版本和换行符 ' + ', '.join(mismatched))
         from launch import client
         from winclient import desktop_alias, package_version
         try:
@@ -342,7 +346,7 @@ def main():
                 print('预计启动入口', '商店桌面别名' if alias else '商店程序路径（未识别到匹配的桌面别名）')
             print('此项只检查安装和入口。可用 python -I -B start.py --check 单独检查空白配置。')
             return
-    folder = Path(os.environ['LOCALAPPDATA']) / 'SunroomCandidate'
+    folder = Path(os.environ['LOCALAPPDATA']) / 'SunroomGPTChan'
     desktop = Path(powershell("[Environment]::GetFolderPath('DesktopDirectory')"))
     setup = Installation(folder, desktop)
     if action in ('install', 'rollback'):

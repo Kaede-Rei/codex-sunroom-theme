@@ -11,3 +11,4 @@ startup.log
 .sunroom-install.lock
 .rollback-*/
 *.lnk
+/dist/

@@ -1,12 +1,25 @@
 (function createContextMeter(){
  'use strict';
- const slot=document.createElement('div'),tip=document.createElement('div');
+ const slot=document.createElement('div'),chip=document.createElement('span'),tip=document.createElement('div');
  slot.dataset.sunContext='';
- slot.innerHTML='<span tabindex="0" role="img"><i aria-hidden="true"></i><span></span><b></b><span></span><span></span></span>';
+ chip.tabIndex=0;chip.setAttribute('role','img');slot.append(chip);
  tip.dataset.sunContextTip='';tip.setAttribute('role','tooltip');
- const chip=slot.firstChild,[ring,label,percent,counts,left]=chip.children;
+ const groups={};
+ for(const key of ['input','output','cache','rate','window','left']){
+  const group=document.createElement('span'),label=document.createElement('span'),count=document.createElement('b');
+  group.dataset.stat=key;group.append(label,count);chip.append(group);
+  groups[key]={group,label,count};
+ }
+ const ring=document.createElement('i');
+ ring.setAttribute('aria-hidden','true');groups.window.group.prepend(ring);
  const number=new Intl.NumberFormat('en-US');
- const short=n=>n<1000?String(n):+(n/1000).toFixed(1)+'k';
+ function short(n){
+  if(n==null)return '—';
+  for(const [scale,unit] of [[1e9,'B'],[1e6,'M'],[1e3,'k']]){
+   if(n>=scale)return +(n/scale).toFixed(n>=scale*100?0:2)+unit;
+  }
+  return String(n);
+ }
  let mode='off',language='',box=null,editor=null,epoch=null,value,frame=0;
  const t=(zh,en)=>language==='en'?en:zh;
  function hide(){tip.remove()}
@@ -15,81 +28,75 @@
   if(!tip.isConnected)document.body.append(tip);
   const r=chip.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
   const x=Math.max(6,Math.min(innerWidth-w-6,r.left+(r.width-w)/2));
-  const pet=document.querySelector('[data-sun-mini-girl]')?.getBoundingClientRect();
-  const clearance=pet&&pet.left<x+w&&pet.right>x?52:0;
-  const above=box.getBoundingClientRect().top-h-8-clearance;
+  const above=r.top-h-7;
   tip.style.left=Math.round(x)+'px';
-  tip.style.top=Math.round(above>=4?above:Math.max(4,r.top-h-7))+'px';
+  tip.style.top=Math.round(above>=4?above:Math.min(innerHeight-h-4,r.bottom+6))+'px';
  }
  chip.onmouseenter=chip.onfocus=show;
  chip.onmouseleave=()=>{if(!chip.matches(':focus'))hide()};
  chip.onblur=hide;
  chip.onkeydown=e=>{if(e.key==='Escape'){hide();e.stopPropagation()}};
+ function put(key,name,text){
+  const {group,label,count}=groups[key];
+  group.hidden=text===null;
+  label.textContent=name;count.textContent=text??'';
+ }
  function render(){
-  label.textContent=t('上下文','Context');
-  const [used,total]=Array.isArray(value)?value:[null,null];
-  const title=t('上下文窗口','Context window');
+  const [used,total,input,output,cached,rate]=Array.isArray(value)?value:[null,null];
+  const stats=Array.isArray(value)&&value.length===6;
   const ratio=total?used/total*100:0;
-  ring.style.setProperty('--sun-used',ratio+'%');
+  const title=t('上下文窗口','Context window');
+  const details=[];
+  const hits=input>0&&cached!=null?+(100*cached/input).toFixed(1)+'%':'—';
+  const speed=rate!=null?'≈'+rate+' t/s':'—';
+  put('input',t('输入','In'),stats?short(input):null);
+  put('output',t('输出','Out'),stats?short(output):null);
+  put('cache',t('缓存命中','Cache'),stats?hits:null);
+  put('rate',t('速率','Rate'),stats?speed:null);
+  slot.toggleAttribute('data-near-limit',ratio>=90);
   slot.toggleAttribute('data-unmeasured',!total);
-  counts.textContent=left.textContent='';
-  let details;
+  slot.toggleAttribute('data-stats',stats);
+  slot.toggleAttribute('data-detailed',mode==='detailed');
+  ring.style.setProperty('--sun-used',ratio+'%');
+  let status;
   if(total){
-   const remaining=total-used,pct=Math.round(ratio)+'%';
-   percent.textContent=pct;
-   counts.textContent=short(used)+' / '+short(total);
-   left.textContent=t('剩余 '+short(remaining),short(remaining)+' left');
-   details=[title+'  ·  '+pct,
-    t('已用 ','Used ')+number.format(used)+' / '+number.format(total)+' tokens',
-    t('剩余 ','Remaining ')+number.format(remaining)+' tokens'];
+   const pct=Math.round(ratio)+'%';
+   status=pct;
+   details.push(title+' · '+pct,t('已用 ','Used ')+number.format(used)+' / '+number.format(total)+' tokens',
+    t('剩余 ','Remaining ')+number.format(total-used)+' tokens');
   }else if(used!==null){
-   percent.textContent=t('上限未知','Limit unknown');
-   if(used)counts.textContent=t('最近记录 ','Last count ')+short(used);
-   details=[title, ...(used?[t('最近记录 ','Last count ')+number.format(used)+' tokens']:[]),
-    t('Codex 未提供窗口上限，无法计算占比。','Codex did not report a window limit for this chat.')];
+   status=t('上限未知','Limit unknown');
+   details.push(title,t('最近记录 ','Last count ')+number.format(used),t('Codex 未提供窗口上限','No window limit reported'));
   }else if(value==='unavailable'){
-   percent.textContent=t('暂无记录','No data');
-   details=[title,t('暂时读不到这条聊天的本地记录。','Local usage for this chat is unavailable.'),
-    t('晴空之室会自动重试。','Sunroom will retry automatically.')];
+   status=t('暂无记录','No data');
+   details.push(title,t('暂时读不到本地记录，稍后自动重试','Local data unavailable. Will retry automatically.'));
   }else{
-   percent.textContent=t('待更新','Pending');
-   details=[title,t('正在等待 Codex 报告本轮用量。','Waiting for Codex to report usage for this turn.')];
+   status=t('待更新','Pending');
+   details.push(title,t('正在等待 Codex 报告本轮用量','Waiting for Codex to report usage.'));
   }
-  chip.setAttribute('aria-label',details.join(', '));
-  tip.textContent=details.join('\n');
+  put('window',t('上下文','Context'),status);
+  put('left','',total&&mode==='detailed'?t('剩余 '+short(total-used),short(total-used)+' left'):null);
+  if(stats){
+   const amount=n=>n==null?'—':number.format(n);
+   details.push(t('本会话累计','Thread totals'),
+    t('输入 ','Input ')+amount(input)+'  ·  '+t('输出 ','Output ')+amount(output),
+    t('缓存读取 ','Cached input ')+amount(cached)+'  ·  '+hits,
+    t('区间平均输出 ','Interval output ')+speed,
+    t('按两次用量记录的时间差估算，含工具等待','Estimate between usage reports, including tool waits.'));
+  }
+  chip.setAttribute('aria-label',details.join(', '));tip.textContent=details.join('\n');
+  queue();
   if(tip.isConnected)show();
  }
- // Use the free space between controls only when it is clear of the editor.
- // A single-line composer or a crowded toolbar gets its own row in normal flow.
+ // The pill has its own row below the native editor. Hide lower-priority
+ // details before they can displace the attachment or send controls.
  function layout(){
   frame=0;
   if(!box?.isConnected||!editor?.isConnected||!slot.isConnected)return;
-  const rect=box.getBoundingClientRect(),input=editor.getBoundingClientRect();
-  const lead=box.querySelector('[data-composer-leading-controls]');
-  const trail=box.querySelector('[data-composer-trailing-controls]');
-  const wide=mode==='detailed'&&rect.width>=400;
-  slot.toggleAttribute('data-wide',wide);
-  let inline=false;
-  if(lead&&trail&&slot.offsetParent===box){
-   const a=lead.getBoundingClientRect(),b=trail.getBoundingClientRect();
-   const y=b.top+b.height/2,gap=b.left-a.right;
-   inline=a.width>0&&b.width>0&&a.height>0&&b.height>=22&&Math.abs(y-a.top-a.height/2)<8&&
-    input.bottom<=y-11&&gap>=chip.offsetWidth+16&&y>=rect.top+11&&y<=rect.bottom-11;
-   const x=a.right+gap/2;
-   if(inline){
-    // Optional controls may appear in the middle of the native toolbar.
-    const radius=chip.offsetWidth/2+4;
-    for(const node of box.querySelectorAll('button,[role=button],input,select,[data-sun-fonts]')){
-     const r=node.getBoundingClientRect();
-     if(r.width&&r.height&&r.left<x+radius&&r.right>x-radius&&r.top<y+11&&r.bottom>y-11){inline=false;break}
-    }
-   }
-   if(inline){
-    slot.style.setProperty('--sun-meter-x',Math.round(x-rect.left-box.clientLeft)+'px');
-    slot.style.setProperty('--sun-meter-y',Math.round(y-rect.top-box.clientTop)+'px');
-   }
-  }
-  slot.toggleAttribute('data-inline',inline);
+  const available=slot.clientWidth;
+  let level=0;
+  slot.dataset.fit=String(level);
+  while(level<5&&chip.scrollWidth>available-2)slot.dataset.fit=String(++level);
   if(tip.isConnected)show();
  }
  function queue(){if(box&&!frame)frame=requestAnimationFrame(layout)}
@@ -112,18 +119,24 @@
   }
   if(box!==owner||editor!==input||slot.parentNode!==box){
    clear();box=owner;editor=input;
-   slot.removeAttribute('data-inline');box.append(slot);
-   for(const node of [box,editor,...box.querySelectorAll('[data-composer-leading-controls],[data-composer-trailing-controls]')])sizes.observe(node);
+   for(const copy of box.querySelectorAll(':scope > [data-sun-context]'))copy.remove();
+   box.append(slot);
+   sizes.observe(box);sizes.observe(slot);
   }
-  if(epoch!==id){epoch=id;value=undefined;render();queue()}
+  if(epoch!==id){epoch=id;value=undefined;render()}
   return true;
  }
+ const count=n=>Number.isSafeInteger(n)&&n>=0;
  function receive(id,usage){
   if(!box||epoch!==id)return false;
-  if(usage!==null&&usage!=='unavailable'&&(!Array.isArray(usage)||usage.length!==2||
-     !Number.isSafeInteger(usage[0])||usage[0]<0||usage[1]!==null&&
-     (!Number.isSafeInteger(usage[1])||usage[1]<=0||usage[0]>usage[1])))return false;
-  value=usage;render();queue();return true;
+  if(usage!==null&&usage!=='unavailable'){
+   if(!Array.isArray(usage)||![2,6].includes(usage.length)||!count(usage[0])||
+     usage[1]!==null&&(!count(usage[1])||usage[1]===0||usage[0]>usage[1]))return false;
+   if(usage.length===6&&(!usage.slice(2,5).every(n=>n===null||count(n))||
+     usage[4]!==null&&(usage[2]===null||usage[4]>usage[2])||
+     usage[5]!==null&&(!Number.isFinite(usage[5])||usage[5]<0)))return false;
+  }
+  value=usage;render();return true;
  }
  return {configure,track,receive,queue,clear,pending:()=>value===undefined};
 })
