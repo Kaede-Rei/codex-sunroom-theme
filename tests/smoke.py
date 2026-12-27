@@ -748,6 +748,42 @@ window.cancelAnimationFrame=clearTimeout;
  if(!checkNative()||nav.querySelector('[data-sun-fonts]'))throw Error('blocked native action without compact entry');
  nav.remove();sidebar.style.cssText=prevStyle;await sleep(720);
  if(!sidebar.querySelector('[data-sun-fonts]'))throw Error('settings did not return to sidebar');
+ // Compact windows use a separate, opaque aside. The hover preview is
+ // portaled under body, not a child of the selected navigation item.
+ {
+  const fly=document.createElement('aside'),pop=document.createElement('div');
+  fly.dataset.appShellFloatingLeftPanel='';
+  fly.className='fixed rounded-lg bg-surface';
+  fly.style.cssText='position:fixed;inset:32px auto 0 0;width:260px;background-color:#f5f3ed';
+  fly.innerHTML='<div id="app-shell-sidebar"><div data-sidebar-navigation-root style="height:450px">'+
+   '<button data-sidebar-destination="chat" aria-current="page">chat</button></div></div>';
+  pop.innerHTML='<div class="Popover-new text-sm break-words whitespace-normal text-default" aria-label="preview">'+
+   '<div role="presentation"><div class="flex flex-col gap-2 text-start" id="test-hover">'+
+   '<div class="w-75 max-w-full"><div class="w-full text-xs font-normal text-secondary">folder</div></div>'+
+   '</div></div></div><div class="Tooltip-new" data-interactive="true"></div>'+
+   '<div class="Popover-new" aria-label="unrelated"><div role="presentation">unrelated</div></div>';
+  const [preview,tooltip,other]=pop.children;
+  tooltip.innerHTML=preview.innerHTML;
+  tooltip.querySelector('[id]').removeAttribute('id');
+  for(const item of pop.children)item.style.backgroundColor='#f5f3ed';
+  sidebar.hidden=true;document.body.append(fly,pop);
+  const paint=el=>getComputedStyle(el).backgroundImage+'/'+getComputedStyle(el).backgroundColor;
+  const original=paint(other);
+  const root=fly.querySelector('[data-sidebar-navigation-root]');
+  root.style.setProperty('background','transparent','important');
+  let light;
+  for(const scheme of ['light','dark']){
+   document.documentElement.dataset.theme=scheme;await sleep(80);
+   const surfaces=[fly,preview,tooltip].map(paint);
+   if(surfaces.some(x=>x===original)||paint(other)!==original)throw Error('native floating shell or hover palette '+scheme+' '+surfaces);
+   if(getComputedStyle(root).backgroundImage!=='none')throw Error('floating panel painted twice');
+   if(light&&surfaces.some((x,i)=>x===light[i]))throw Error('floating theme did not change with mode');
+   light=surfaces;
+   if(!meter()||!sunroom.state().composerStyled||!fly.querySelector('[data-sun-fonts]'))throw Error('floating sidebar broke chat controls');
+  }
+  fly.remove();pop.remove();sidebar.hidden=false;
+  document.documentElement.removeAttribute('data-theme');await sleep(90);
+ }
  const frame=document.createElement('div');
  frame.dataset.appShellFrame='';
  frame.dataset.appShellApplicationMenuBar='true';
@@ -799,6 +835,25 @@ window.cancelAnimationFrame=clearTimeout;
  if(!stage.hasAttribute('data-sun-page-decor')||!settings.hasAttribute('data-sun-room')||sunroom.state().editorReady)
   throw Error('shell theme unavailable outside chat');
  const tabs=settings.firstElementChild,card=settings.lastElementChild,progress=card.firstElementChild;
+ // Settings swaps the normal thread list for a different navigation tree.
+ const settingsFly=document.createElement('aside');
+ settingsFly.dataset.appShellFloatingLeftPanel='';
+ settingsFly.className='fixed rounded-lg bg-surface';
+ settingsFly.style.cssText='position:fixed;inset:32px auto 0 0;width:260px;background-color:#f5f3ed';
+ settingsFly.innerHTML='<div id="app-shell-sidebar"><nav class="sidebar-navigation"><div>'+
+  '<div data-sidebar-header-search><div class="rounded-full"><input type="search" id="settings-search"></div></div>'+
+  '<div data-settings-nav-scroll-container><button data-list-navigation-item="true" aria-current="page">usage</button>'+
+  '<button data-list-navigation-item="true">account</button></div></div></nav></div>';
+ frame.append(settingsFly);
+ const activeSettings=settingsFly.querySelector('[aria-current=page]');
+ const settingsPaint=()=>[settingsFly,activeSettings].map(el=>getComputedStyle(el).backgroundImage);
+ const lightSettings=settingsPaint();
+ const searchBox=settingsFly.querySelector('#settings-search');
+ const searchTint=()=>getComputedStyle(searchBox.parentElement).backgroundColor;
+ const lightSearch=searchTint();
+ if(lightSearch==='rgba(0, 0, 0, 0)')throw Error('missing settings search background');
+ if(lightSettings.includes('none')||getComputedStyle(activeSettings.nextSibling).backgroundImage!=='none')
+  throw Error('floating settings selection');
  const lightCard=getComputedStyle(card).backgroundColor;
  if(lightCard==='rgb(255, 255, 255)'||getComputedStyle(tabs).backgroundColor!==lightCard||
     getComputedStyle(tabs,'::after').backgroundImage!=='none'||progress.value!==79)
@@ -807,6 +862,8 @@ window.cancelAnimationFrame=clearTimeout;
  document.dispatchEvent(new Event('visibilitychange'));
  if(getComputedStyle(card).backgroundColor===lightCard||!tabs.querySelector('button[aria-pressed=true]'))
   throw Error('usage surfaces did not adopt the dark palette');
+ if(lightSearch===searchTint()||settingsPaint().some((paint,i)=>paint===lightSettings[i]))throw Error('dark settings navigation');
+ settingsFly.remove();
  function checkSharedBackground(host){
   const surface=getComputedStyle(host);
   if(surface.backgroundImage!=='none'||surface.backgroundColor!=='rgba(0, 0, 0, 0)'||
@@ -910,7 +967,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

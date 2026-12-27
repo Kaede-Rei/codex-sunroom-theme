@@ -158,6 +158,67 @@ class ContextCheck(unittest.TestCase):
         self.assertEqual(self.reader.read(self.chat), (32001, 100000))
         self.assertEqual(self.reader.logs[self.chat].path, self.a.resolve())
 
+    def index_path(self, path):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE threads SET rollout_path=? WHERE id=?', (str(path), self.chat))
+
+    def test_paginated_rollout_uses_index_not_legacy_sibling(self):
+        # A migrated chat can leave both files in place. The second UUID is
+        # not the thread id and the older file may even have a newer mtime.
+        page = self.a.with_name(f'rollout-2026-01-01T00-00-00-{self.chat}_{uuid4()}.jsonl')
+        page.write_bytes(count(97000, 100000))
+        self.a.write_bytes(count(42, 100))
+        self.index_path(('\\\\?\\' if sys.platform == 'win32' else '') + str(page))
+        self.assertEqual(self.reader.read(self.chat), (97000, 100000))
+        self.assertEqual(self.reader.packet(self.chat), (97000, 100000))
+        with page.open('ab') as out:
+            out.write(count(501, 1000))
+        self.assertEqual(self.reader.packet(self.chat), (501, 1000))
+        self.assertEqual(self.reader.read(self.other), (99, 100))
+
+    def test_paginated_rollout_rejects_wrong_thread_or_unsafe_suffix(self):
+        page = f'rollout-date-{self.chat}_{uuid4()}.jsonl'
+        for path in (self.home / page, self.a.parent / f'rollout-date-{self.other}_{self.chat}.jsonl',
+                     self.a.with_suffix('.jsonl.bak'),
+                     *(self.a.with_name(f'{self.a.stem}_{part}.jsonl')
+                       for part in ('', 'copy', uuid4().hex, f'{uuid4()}_{uuid4()}'))):
+            with self.subTest(path=path.name):
+                path.write_bytes(count(98, 100))
+                self.index_path(path)
+                self.reader.retain(set())
+                self.assertIsNone(self.reader.read(self.chat))
+                self.assertEqual(self.reader.packet(self.chat), 'unavailable')
+
+    def test_live_reindex_does_not_mix_paginated_and_legacy_usage(self):
+        self.assertEqual(self.reader.read(self.chat), (32001, 100000))
+        archived = self.home / 'archived_sessions'
+        archived.mkdir()
+        page = archived / f'rollout-date-{self.chat}_{uuid4()}.jsonl'
+        page.write_bytes(count(68, 100))
+        self.index_path(page)
+        with patch('contextusage.time.monotonic', return_value=contextusage.time.monotonic()+60):
+            self.assertEqual(self.reader.read(self.chat), (68, 100))
+        page.unlink()
+        self.assertEqual(self.reader.packet(self.chat), 'unavailable')
+
+    def test_rechecking_the_same_index_preserves_meter_and_stream_offset(self):
+        first = self.reader.read(self.chat)
+        log = self.reader.logs[self.chat]
+        offset = log.offset
+        log.recheck_at = 0
+        slow = Future()
+        with patch.object(self.reader.pool, 'submit', return_value=slow) as submit:
+            self.assertEqual(self.reader.packet(self.chat), first)
+            self.assertEqual(self.reader.packet(self.chat), first)
+            submit.assert_called_once()
+            slow.set_result(contextusage.Rollout(self.a.resolve()))
+            with patch('contextusage.latest', side_effect=AssertionError('unchanged file reread')):
+                self.assertEqual(self.reader.read(self.chat), first)
+                self.assertIs(self.reader.logs[self.chat], log)
+                self.assertEqual(log.offset, offset)
+        self.assertFalse(self.reader.pending)
+        self.assertEqual(self.append(count(64, 100)), (64, 100))
+
     def test_mismatched_or_missing_index_never_uses_another_chat(self):
         self.assertIsNone(self.reader.read(str(uuid4())))
         self.assertIsNone(self.reader.read('invalid'))

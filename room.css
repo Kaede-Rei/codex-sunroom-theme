@@ -335,19 +335,45 @@ html[data-sun-scene=night]{--sun-nav:#cddcfa,#e6eafb 47%,#d6cef3;--sun-selected:
 html[data-sun-active]:not([data-sun-native-sidebar]) [data-app-shell-frame]:has([data-sun-sidebar]){
  --app-shell-sidebar-divider:transparent
 }
-html[data-sun-active] :is([data-sun-sidebar],[data-app-navigation-rail]){
- background:
-  linear-gradient(to bottom,var(--sun-header),transparent min(92px,16%)),
-  linear-gradient(to left,var(--sun-header),transparent min(66px,28%)),
-  linear-gradient(162deg,var(--sun-nav))!important;
- --app-shell-sidebar-docked-background:transparent
-}
-html[data-sun-active] [data-sun-sidebar] [data-sidebar-navigation-root]{background:transparent!important}
-html[data-sun-active] :is([data-sun-sidebar],[data-sun-sidebar] [data-sidebar-navigation-root],[data-app-navigation-rail]) :is([aria-current=page],[data-sidebar-destination][aria-selected=true],[role=treeitem][aria-selected=true]){
- background:linear-gradient(110deg,var(--sun-selected))!important;box-shadow:inset 0 0 0 1px #9cadd75e;border-radius:11px
-}
-html[data-sun-active] [data-sun-sidebar] :is(button,a,[role=button]):focus-visible{
- outline:2px solid #487fb8;outline-offset:2px
+@media (forced-colors:none){
+ /* A floating panel paints its own opaque surface. Its navigation root can
+    be transparent and may be replaced by a separate settings nav. Paint the
+    outer panel once, including the space above and below the scroll area. */
+ html[data-sun-active] :is(
+  [data-sun-sidebar],[data-app-navigation-rail],aside[data-app-shell-floating-left-panel],
+  .settings-dialog-sidebar,nav:has([data-settings-nav-scroll-container])
+ ):not([data-sun-native-region],[data-sun-native-region] *,[data-plugin-impression-id] *){
+  background:
+   linear-gradient(to bottom,var(--sun-header),transparent min(92px,16%)),
+   linear-gradient(to left,var(--sun-header),transparent min(66px,28%)),
+   linear-gradient(162deg,var(--sun-nav))!important;
+  --app-shell-sidebar-docked-background:transparent;
+  --color-text:var(--sun-ink);--color-text-secondary:var(--sun-dim);
+  --color-background-secondary-ghost-hover:color-mix(in srgb,var(--sun-halo-edge) 15%,transparent);
+  color:var(--sun-ink);
+  & :is([data-sidebar-navigation-root],nav:has([data-settings-nav-scroll-container]),[data-settings-nav-scroll-container]){
+   background:transparent!important
+  }
+  & [data-sidebar-header-search] .rounded-full:has(#settings-search){
+   background-color:color-mix(in srgb,var(--sun-overlay) 72%,transparent);border-color:var(--sun-code-line);
+   & #settings-search{color:var(--sun-ink);caret-color:var(--sun-link)}
+   & #settings-search::placeholder{color:var(--sun-dim);opacity:1}
+  }
+  & :is([aria-current=page],[data-sidebar-destination][aria-selected=true],[role=treeitem][aria-selected=true]){
+   background:linear-gradient(110deg,var(--sun-selected))!important;box-shadow:inset 0 0 0 1px #9cadd75e;border-radius:11px
+  }
+  & :is(button,a,[role=button]):focus-visible{outline:2px solid var(--sun-link);outline-offset:2px}
+ }
+ /* The thread preview is portaled to the document in two variants. Only
+    match their shared preview layout, never an arbitrary popover or tooltip. */
+ html[data-sun-active] :is(
+  [class^="Popover-"],[class*=" Popover-"],[class*="Tooltip-"][data-interactive=true]
+ ):has(.flex-col.text-start .w-75.max-w-full):not([data-plugin-impression-id] *,[data-sun-native-region] *){
+  --color-text:var(--sun-ink);--color-text-secondary:var(--sun-dim);
+  --color-border-subtle:var(--sun-code-line);
+  color:var(--sun-ink);border-color:var(--sun-code-line);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--sun-header) 70%,var(--sun-overlay)),var(--sun-overlay) 86%)!important
+ }
 }
 /* Settings tab bars and metered cards use native solid surfaces. */
 html[data-sun-active] [data-settings-panel] :is(
@@ -388,7 +414,6 @@ html[data-sun-dark][data-sun-active]{--sun-nav:#213551,#23263c 48%,#302947;--sun
 html[data-sun-dark][data-sun-scene=dawn]{--sun-nav:#493341,#372b42 46%,#283153;--sun-selected:#624153,#514068;--sun-header:#413247}
 html[data-sun-dark][data-sun-scene=sunset]{--sun-nav:#503126,#422838 44%,#302248;--sun-selected:#724431,#593950;--sun-header:#49303d}
 html[data-sun-dark][data-sun-scene=night]{--sun-nav:#122441,#1b1d37 47%,#292143;--sun-selected:#253e69,#3d3260;--sun-header:#242541}
-html[data-sun-dark][data-sun-active] [data-sun-sidebar] :is(button,a,[role=button]):focus-visible{outline-color:#8ccaff}
 @media(forced-colors:active){[data-sun-decor],[data-sun-input-glow]{display:none!important}}
 
 /* The symbols and the review boards share these two token pairs. */

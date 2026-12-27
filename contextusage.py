@@ -14,6 +14,9 @@ from uuid import UUID
 BLOCK = 64 * 1024
 MAX_TAIL = 4 * 1024 * 1024
 MAX_SAFE_INTEGER = (1 << 53) - 1
+# The indexed file can change while both the old and new files remain readable.
+INDEX_REFRESH_SECONDS = 15
+PAGINATED_SUFFIX = re.compile(r'_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jsonl\Z')
 # Match the outer event envelope only. A message (including pasted JSON) is never
 # a usage record. Avoid decoding message bodies, images and tool outputs.
 RECORD = re.compile(
@@ -131,6 +134,7 @@ class Rollout:
         self.path = path
         self.stamp = self.value = None
         self.offset = 0
+        self.recheck_at = time.monotonic() + INDEX_REFRESH_SECONDS
 
     def poll(self):
         with self.path.open('rb') as stream:
@@ -160,7 +164,7 @@ class ContextUsage:
         home = self.home.resolve(strict=True)
         databases = (p for p in home.glob('state_*.sqlite') if p.stem[6:].isdigit())
         db = max(databases, key=lambda p: int(p.stem[6:]))
-        with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=.02)) as conn:
+        with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=.25)) as conn:
             row = conn.execute('SELECT rollout_path FROM threads WHERE id=?', (chat,)).fetchone()
         if not row or not isinstance(row[0], str):
             return None
@@ -169,7 +173,11 @@ class ContextUsage:
         if os.name == 'nt' and re.match(r'^\\\\\?\\[a-zA-Z]:\\', filename):
             filename = filename[4:]
         path = Path(filename)
-        if not path.name.startswith('rollout-') or not path.name.endswith('-' + chat + '.jsonl'):
+        # Paginated histories use -<thread>_<uuid>.jsonl. Strip only a
+        # canonical extra UUID; never identify the thread by that second id
+        # or search the directory for another copy of the conversation.
+        name = PAGINATED_SUFFIX.sub('.jsonl', path.name)
+        if not name.startswith('rollout-') or not name.endswith('-' + chat + '.jsonl'):
             return None
         # Windows may supply a short (8.3) CODEX_HOME and index that spelling.
         # Accept either spelling before resolving, but require the final file to
@@ -190,20 +198,26 @@ class ContextUsage:
             if time.monotonic() < self.retry_at.get(chat, 0):
                 return None
             log = self.logs.get(chat)
-            if not log:
-                # Cold SQLite opens can be slow. The launcher only waits briefly,
-                # then retries on the next tick. Workers never send to a page.
+            if not log or time.monotonic() >= log.recheck_at:
+                # Recheck only active threads, on the existing worker. A slow
+                # lookup must not clear a confirmed reading on every refresh.
                 if chat not in self.pending:
                     self.pending[chat] = self.pool.submit(self.locate, chat)
                 if not wait([self.pending[chat]], timeout=timeout).done:
-                    return None
-                log = self.pending.pop(chat).result()
+                    return log.value if log else None
+                found = self.pending.pop(chat).result()
+                if log and found and log.path == found.path:
+                    log.recheck_at = found.recheck_at
+                else:
+                    # A new path needs a fresh offset and throughput baseline.
+                    log = found
             if log:
                 self.retry_at.pop(chat, None)
                 self.logs[chat] = log
                 return log.poll()
         except (ValueError, OSError, RuntimeError, sqlite3.Error):
-            self.logs.pop(chat, None)
+            pass
+        self.logs.pop(chat, None)
         self.retry_at[chat] = time.monotonic() + 2
         return None
 
