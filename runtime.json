@@ -1,5 +1,5 @@
 {
-  "version": "0.2.5-gptchan.6",
+  "version": "0.2.5-gptchan.7",
   "files": {
     "sunroom.ico": "bd8c420a37d2776c8c520c661f286d960e4835026957030f4db111666c2e3f8d",
     "start.py": "e1a4f143c7de0e9a042daf6731ec50dfef4d5cbfd0cb7c2551b46f52e44e0199",
@@ -10,8 +10,8 @@
     "chatrelay.py": "9f5adf984266863ac0099028df0feae2387102c16b88f6c4587bc421306338c3",
     "chatmute.py": "0885324de41396e5c24f065b469aa26ba6c952ca3392b1f229dd9a5b8e20e651",
     "whisper.py": "2694210d6c9748cb36e13882fc05e5e09829aa3dd55031cbf51a61912696e9d3",
-    "room.js": "950b5215a8e02fa656873c885d4a1ec18256164cc1f5c1f4ed81be70a7cd306a",
-    "room.css": "7d4d437d341f972e100f9b7946aec1121fb90e05a4c3aa369b3aa1a6fc6adbed",
+    "room.js": "23b42e57d93f77067e57d5844d740754f0056d689ddbff90ad40a8648fce75a6",
+    "room.css": "fbcdf814add00306f076ff5ce16fc39825ff672bf497ba38c4c37dda3dc34b4b",
     "fonts.js": "0c082f185560cc0d292f327c5fccad350dc928025b1fb925fb68c7febb8fc147",
     "fonts.css": "ce51d2288902ad285c9fd4eef2d12a29b45866ae3de44a44c3b07118b175214a",
     "icons.js": "e0155aca9d2270369bbf90c672952765641fee330932c82f8f5573b7e6fd4f20",

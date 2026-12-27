@@ -163,14 +163,26 @@
  // Only native controls attached to this composer can move the pet. Never
  // inspect message text or use a fixed height for a wrapping request card.
  const petControls='[data-composer-utility-rail],[data-composer-request-card],[data-codex-composer-request-navigation],[class~="@container/request-card"]';
- let petRows=[],landing=null;
+ // A visualization may be retained, moved or resized without changing the composer.
+ // Use the outer host bounds only, including in the non-retained inline renderer.
+ const frameAttrs=['data-visualization-frame-anchor','data-visualization-thread-frame','data-visualization-content-bounds'];
+ const petFrames=frameAttrs.map(name=>'['+name+']').join(',')+',[data-wide-markdown-block-kind=visualization]';
+ const petTargets=petControls+','+petFrames;
+ let petRows=[],petCards=[],landing=null;
+ function coversCard(left,top,width){
+  return petCards.some(node=>{
+   const r=node.getBoundingClientRect();
+   return r.width>0&&r.height>0&&r.right>left&&r.left<left+width&&r.bottom>top-width&&r.top<top-5&&
+    node.checkVisibility({visibilityProperty:true,opacityProperty:true});
+  });
+ }
  function queueMiniLayout(){landing=null;queueMini()}
  function petBounds(rect){
   if(!petRows.length)return rect;
   if(landing&&landing.x===rect.left&&landing.y===rect.top&&landing.w===rect.width)return landing.edge;
   let edge=rect;
   // Request cards are deliberately excluded by shown() for input ownership.
-  const rows=petRows.filter(n=>!n.closest(layoutHidden+',article,[data-turn-key],[data-message-author-role],[data-final-response],[role=menu],[data-app-shell-trailing-sidebar]')&&
+  const rows=petRows.filter(n=>n.matches(petControls)&&!n.closest(layoutHidden+',article,[data-turn-key],[data-message-author-role],[data-final-response],[role=menu],[data-app-shell-trailing-sidebar]')&&
    n.checkVisibility({visibilityProperty:true,opacityProperty:true})).map(n=>n.getBoundingClientRect()).filter(r=>
    r.height>0&&r.top<rect.top&&r.bottom<=rect.top+36&&
    Math.min(rect.right,r.right)-Math.max(rect.left,r.left)>=rect.width*.45);
@@ -185,8 +197,6 @@
  function positionMini(){
   miniFrame=0;
   if(!miniOn||!valid||!compose?.isConnected||document.hidden||contrast.matches||fonts.isEditing()){pet.mount(false);mini.remove();return}
-  // Keep the current pose and timers while a modal covers the pet.
-  mini.style.visibility=document.querySelector('dialog[open],[aria-modal=true]')?'hidden':'';
   const rect=compose.getBoundingClientRect(),edge=petBounds(rect),width=edge.width<400?44:68;
   const top=edge.top===rect.top?rect.top+5:Math.floor(edge.top);
   const start=Math.max(rect.left,edge.left)+3,end=Math.min(rect.right,edge.right)-width-3;
@@ -198,6 +208,8 @@
    const x=pointerX??caretX()??(start+width/2+4);
    left=Math.max(start,Math.min(end,x-width/2));
   }
+  // Preserve the pose and timers while the pet would cover a card or modal.
+  mini.style.visibility=document.querySelector('dialog[open],[aria-modal=true]')||coversCard(left,top,width)?'hidden':'';
   mini.style.width=width+'px';mini.style.left=Math.round(left)+'px';mini.style.top=Math.round(top)+'px';
   mini.style.setProperty('--pet-width',width+'px');
   pet.setRoom(left-start>end-left?start-left:end-left);
@@ -425,11 +437,13 @@
   if(contextChanged&&!contextLayout)meter.clear();
   // Keep pointer/caret tracking independent of control discovery and layout.
   const scope=box?.closest('[data-app-shell-active-page]')||host;
-  const rows=miniOn&&box&&scope?[...scope.querySelectorAll(petControls)].filter(n=>host.contains(n)&&!n.contains(box)):[];
+  const rows=miniOn&&box&&scope?[...scope.querySelectorAll(petTargets)].filter(n=>
+   host.contains(n)&&!n.contains(box)&&!n.parentElement.closest(petFrames)):[];
   if(box!==compose||rows.length!==petRows.length||rows.some((row,i)=>row!==petRows[i])){
    composerSize.disconnect();
    if(box)composerSize.observe(box);
    petRows=rows;
+   petCards=rows.filter(n=>n.matches(petFrames));
    for(const row of petRows)composerSize.observe(row);
   }
   selected=selection;compose=box;valid=unique;
@@ -607,7 +621,7 @@
    if(!document.hidden){sync();fonts.sync()}
   });
  }
- const regions=[surface,petControls,sidebarRoots,current,shellWorkspace,shellContent,messenger,
+ const regions=[surface,petTargets,sidebarRoots,current,shellWorkspace,shellContent,messenger,
   '[id^=appearance-]','[data-settings-search-entry^=appearance-]',
   '[data-composer-leading-controls]','[data-composer-trailing-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
@@ -616,7 +630,7 @@
    const target=r.target;
    if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
    if(r.type==='attributes'){
-    if(petRows.includes(target)&&!target.matches(petControls)){scheduleSync();return}
+    if(petRows.includes(target)&&!target.matches(petTargets)){scheduleSync();return}
     if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&petRows.some(row=>target.contains(row)))queueMiniLayout();
     // The app resizes / hides the active column via inline styles. Also
     // catch a hidden ancestor becoming visible after ownership was released.
@@ -681,7 +695,7 @@
  observeHead();
  observer.observe(root,{attributes:true,attributeFilter:['class','data-theme','data-color-mode','lang']});
  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
+  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement',...frameAttrs,'data-wide-markdown-block-kind','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
  window.addEventListener("resize",scheduleSync);
  const timer=setInterval(scheduleSync,65000);sync();fonts.sync();wakeDraw();
  const reset=()=>{clearState();pet.motionChanged();fonts.previewMotionChanged();dirty=true;sync()};motion.addEventListener('change',reset);contrast.addEventListener('change',reset);

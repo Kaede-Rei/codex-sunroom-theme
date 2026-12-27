@@ -623,6 +623,85 @@ window.cancelAnimationFrame=clearTimeout;
   if(fill(block)!==original)throw Error('light code palette did not return');
   article.remove();portal.remove();
  }
+ // Inline visualizations and embedded apps sample colors on a hidden body child
+ // before rendering in another document. Never read a real guest to test this.
+ const nativeColors=document.createElement('style');
+ nativeColors.textContent=':root,body{--color-surface:#f5f3ed;--app-color-background-surface:#f5f3ed;'+
+  '--color-surface-elevated-secondary:white;--color-text:#333;--color-codex-description:#999;'+
+  '--color-border:#eee;--color-border-primary-outline:#ddd;--color-text-warning:#c50;--codex-theme-accent-text:#276}';
+ document.head.append(nativeColors);
+ function sampleColor(key,property='backgroundColor'){
+  if(!getComputedStyle(document.documentElement).getPropertyValue(key).trim())throw Error('missing native '+key);
+  const el=document.createElement('div');
+  el.style.display='none';el.setAttribute('aria-hidden','true');document.body.append(el);
+  el.style[property]='var('+key+')';
+  const value=getComputedStyle(el)[property];el.remove();return value;
+ }
+ {
+  const root=document.documentElement,plain=document.createElement('div');
+  plain.style.backgroundColor='var(--color-surface)';document.body.append(plain);
+  function palette(){
+   return [sampleColor('--color-surface'),sampleColor('--app-color-background-surface','color'),
+    sampleColor('--color-surface-elevated-secondary'),sampleColor('--color-text','color'),
+    sampleColor('--color-codex-description','color'),sampleColor('--color-border','color'),
+    sampleColor('--color-border-primary-outline','color')];
+  }
+  const light=palette();
+  if(light[0]!=='rgb(247, 248, 255)'||light[1]!==light[0]||light[3]!=='rgb(39, 39, 64)'||
+     light[6]==='rgb(221, 221, 221)')throw Error('unmatched light guest palette '+light);
+  const rect=composerBox.getBoundingClientRect();
+  const scroll=document.createElement('div');
+  scroll.style.cssText='position:fixed;left:'+rect.left+'px;top:'+(rect.top-128)+'px;width:'+rect.width+'px;height:128px;overflow:auto';
+  scroll.innerHTML='<div data-visualization-frame-anchor="sample"><div data-visualization-thread-frame="sample">'+
+   '<div class="relative isolate" style="--visualize-paint-gutter:5px"><div role="group" data-visualization-loading style="height:128px;overflow:hidden">'+
+   '<iframe style="width:100%;height:100%;border:0"></iframe></div><div data-visualization-content-bounds><button>Menu</button></div></div></div></div>'+
+   '<div style="height:180px" data-code-block-preview><iframe style="background:var(--color-surface)"></iframe></div>';
+  const group=scroll.querySelector('[role=group]'),guest=group.firstChild,unrelated=scroll.lastChild.firstChild;
+  guest.srcdoc='<style>html{background:var(--background)}select{border:1px solid var(--input)}</style>'+
+   '<select><option>All</option><option>Local</option></select><b style="color:#178052">42</b>';
+  reply.append(scroll);await sleep(100);
+  if(getComputedStyle(group).backgroundColor!==light[0]||!parseFloat(getComputedStyle(group).borderRadius))
+   throw Error('visualization loading surface');
+  group.removeAttribute('data-visualization-loading');
+  const doc=guest.contentDocument,filter=doc.querySelector('select');
+  function verifyGuest(colors){
+   const surface=doc.documentElement;
+   surface.style.setProperty('--background',colors[0]);surface.style.setProperty('--input',colors[6]);
+   if(getComputedStyle(surface).backgroundColor!==colors[0]||getComputedStyle(filter).borderTopColor!==colors[6]||
+      getComputedStyle(doc.querySelector('b')).color!=='rgb(23, 128, 82)')throw Error('guest form palette');
+   if(getComputedStyle(group).backgroundColor!==colors[0]||group.offsetHeight!==128||getComputedStyle(group.parentNode).overflow!=='visible'||
+      !parseFloat(getComputedStyle(group).borderRadius)||getComputedStyle(unrelated).borderRadius!=='0px'||
+      getComputedStyle(plain).backgroundColor!=='rgb(245, 243, 237)'||sampleColor('--color-text-warning','color')!=='rgb(204, 85, 0)'||
+      sampleColor('--codex-theme-accent-text','color')!=='rgb(34, 119, 102)')throw Error('visualization bounds or scope');
+  }
+  verifyGuest(light);
+  let changed=false;
+  filter.onchange=()=>{changed=true};
+  filter.selectedIndex=1;filter.dispatchEvent(new Event('change'));
+  if(!changed)throw Error('visualization filter event');
+  if(getComputedStyle(mini).visibility!=='hidden')throw Error('pet covers an inline visualization');
+  // The client samples synchronously, before the room refreshes its own dark marker.
+  root.dataset.theme='dark';
+  const dark=palette();await sleep(80);
+  if(dark[0]!=='rgb(38, 43, 66)'||dark[1]!==dark[0]||dark.some((c,i)=>c===light[i]))throw Error('stale dark guest palette '+dark);
+  verifyGuest(dark);
+  root.dataset.theme='light';
+  if(palette().join()!==light.join()||filter.selectedIndex!==1)throw Error('guest theme or selection reset');
+  scroll.scrollTop=160;scroll.dispatchEvent(new Event('scroll'));await sleep(85);
+  if(getComputedStyle(mini).visibility==='hidden')throw Error('pet hidden after card scrolled away');
+  scroll.scrollTop=0;scroll.dispatchEvent(new Event('scroll'));await sleep(75);
+  if(getComputedStyle(mini).visibility!=='hidden')throw Error('pet did not follow nested scroll');
+  scroll.remove();plain.remove();nativeColors.remove();root.removeAttribute('data-theme');await sleep(80);
+  if(getComputedStyle(mini).visibility==='hidden')throw Error('pet hidden after card unmount');
+  // The non-retained renderer has no thread frame or anchor.
+  const inline=group.parentElement;
+  reply.append(inline);
+  if(!parseFloat(getComputedStyle(group).borderRadius))throw Error('inline guest without thread anchor');
+  const preview=document.createElement('div');
+  preview.dataset.codeBlockPreview='';preview.append(inline);reply.append(preview);
+  if(parseFloat(getComputedStyle(group).borderRadius))throw Error('code preview picked up visualization frame');
+  preview.remove();
+ }
  const quickSlot=document.querySelector('aside [data-sun-fonts]');
  const quickRect=quickSlot.shadowRoot.querySelector('#sun-quick').getBoundingClientRect(),slotRect=quickSlot.getBoundingClientRect();
  if(Math.min(quickRect.left-slotRect.left,slotRect.right-quickRect.right,slotRect.bottom-quickRect.bottom)<8)
@@ -939,6 +1018,9 @@ window.cancelAnimationFrame=clearTimeout;
  sessionStorage.clear();sunroom.stop();
  await Promise.resolve();
  if(sheets.some(el=>el.isConnected))throw Error('styles reappeared after stop');
+ document.head.append(nativeColors);
+ if(sampleColor('--color-surface')!=='rgb(245, 243, 237)')throw Error('guest palette survived stop');
+ nativeColors.remove();
  if(getComputedStyle(backing).backgroundColor!=='rgb(255, 255, 255)'||getComputedStyle(backing).backgroundImage!=='none')
   throw Error('native backing was not restored');
  if(getComputedStyle(shellFade).backgroundImage==='none'||getComputedStyle(innerFade).backgroundImage==='none')
@@ -967,7 +1049,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

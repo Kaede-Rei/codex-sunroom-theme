@@ -7,7 +7,7 @@
 }
 /* Menus can be portaled outside the chat. Only our own color names are
    inherited across the window. Bind native tokens on known surfaces below. */
-html[data-sun-active],:is([data-sun-room],[data-sun-wallpaper]){
+html,:is([data-sun-room],[data-sun-wallpaper]){
  --sun-ink:#272740;--sun-dim:#484e6b;--sun-accent:#2a2857;--sun-link:#285e94;
  --sun-reading-wash:#f8f9ff52;--sun-art-filter:saturate(.89);
  --sun-glass-solid:#f7f8ff;--sun-glass-top:#f0f9fffa;--sun-glass-bottom:#eeeafff5;
@@ -291,6 +291,32 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
    }
   }
  }
+ /* Codex resolves the guest palette on an empty body child before a frame
+    exists. Match that probe only. Native panels, semantic colors and chart
+    series keep their own tokens. The guest receives plain computed colors. */
+ body > div:empty[aria-hidden=true][style*="display: none"][style*="var(--"]{
+  --app-color-background-surface:var(--sun-glass-solid);
+  --color-surface:var(--sun-glass-solid);--color-surface-secondary:var(--sun-code-bottom);
+  --color-surface-tertiary:var(--sun-glass-solid);--color-surface-elevated:var(--sun-overlay);
+  --color-surface-elevated-secondary:var(--sun-code-top);
+  --color-background-primary-soft-alpha:var(--sun-code-bottom);
+  --color-background-secondary-ghost-hover:color-mix(in srgb,var(--sun-halo-edge) 15%,transparent);
+  --color-text:var(--sun-ink);--color-text-secondary:var(--sun-dim);--color-codex-description:var(--sun-dim);
+  --color-border:var(--sun-code-line);--color-border-primary-outline:var(--sun-code-line);
+  --color-border-strong:color-mix(in srgb,var(--sun-code-line) 65%,var(--sun-dim));
+  --color-ring:var(--sun-link)
+ }
+ /* The viewport already clips its contents. Keep the action strip outside
+    the rounding and leave the client's measured paint gutter untouched. */
+ [data-sun-room] :is(
+  [data-visualization-thread-frame] > .isolate,
+  [data-wide-markdown-block-kind=visualization] > .isolate,
+  .isolate[style*="--visualize-paint-gutter"]:has(> [data-visualization-content-bounds],> [data-visualization-loading])
+ ):not([data-app-block-preview],[data-code-block-preview] *,[data-markdown-file-preview] *,
+   [data-visualization-preview-viewport] *,[data-sun-native-region] *) > [role=group]{
+  background-color:var(--sun-glass-solid);border-radius:14px;
+  box-shadow:0 0 0 1px var(--sun-code-line),0 5px 16px -10px var(--sun-depth)
+ }
  /* Scope the client variables to controls that use them. Do not recolor
     syntax tokens, terminal output, warnings or the contents of attachments. */
  html[data-sun-active] :is([data-sun-composer],[data-composer-utility-rail],[data-composer-request-card],
@@ -398,7 +424,9 @@ html[data-sun-dark] :is([data-sun-wallpaper],[data-sun-room]:not([data-sun-wallp
 html[data-sun-dark] [data-sun-wallpaper-toolbar]{
  background:linear-gradient(to bottom,color-mix(in srgb,var(--sun-header) 70%,transparent),transparent)!important
 }
-html[data-sun-dark][data-sun-active],html[data-sun-dark] :is([data-sun-room],[data-sun-wallpaper]){
+/* Guests can take their snapshot synchronously during a native theme switch. */
+html[data-theme=dark],html[data-sun-dark][data-sun-active]:not([data-theme=light]),
+html[data-sun-dark] :is([data-sun-room],[data-sun-wallpaper]){
  --sun-ink:#f1f2fc;--sun-dim:#d7ddf3;--sun-accent:#e2dcff;--sun-link:#b9ddff;
  --sun-reading-wash:#171d3554;--sun-art-filter:brightness(.69) saturate(.67);
  --sun-glass-solid:#262b42;--sun-glass-top:#2d334bed;--sun-glass-bottom:#21263ce8;
