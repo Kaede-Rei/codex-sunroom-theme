@@ -42,7 +42,7 @@
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const g=c.getContext('2d',{willReadFrequently:true});
   g.drawImage(art,x,y,w,h,0,0,w,h);
-  const src=g.getImageData(0,0,w,h).data,output=g.getImageData(0,0,w,h),dst=output.data;
+  const output=g.getImageData(0,0,w,h),dst=output.data,src=dst.slice();
   let coverage,bg;
   if(mask){
    g.clearRect(0,0,w,h);g.translate(-x,-y);g.fill(new Path2D(mask));

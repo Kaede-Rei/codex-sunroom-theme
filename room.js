@@ -7,7 +7,10 @@
  document.head.append(style);
  if(!style.sheet){style.remove();return 'style-unavailable'}
  let original=null;
- try{if(png)original=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'}))}catch{}
+ if(png)try{
+  const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(png):Uint8Array.from(atob(png),c=>c.charCodeAt(0));
+  original=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+ }catch{}
  let art=original,sceneChoice=options.defaults.scene||'auto',linked=false,rendered='',transition=null;
  const anchoredArt=options.anchoredArt!==false;
  if(!original||!anchoredArt){createCharacter=createEnvironment=paintScene=paintWings=null}
@@ -20,23 +23,29 @@
  const stage=document.createElement('div');stage.setAttribute('aria-hidden','true');stage.setAttribute('data-sun-decor','');
  const pic=document.createElement('canvas'),fx=document.createElement('canvas'),signal=document.createElement('canvas');
  const atmosphere=document.createElement('div'),light=document.createElement('div');
- pic.width=fx.width=signal.width=1122;pic.height=fx.height=signal.height=1402;light.className='sun-light';
+ pic.width=fx.width=1122;pic.height=fx.height=1402;light.className='sun-light';
+ // Keep a spinning status indicator independent of the 1122 x 1402 scene.
+ const ring={x:804,y:94};
+ const signalSize=152,signalX=ring.x-signalSize/2,signalY=ring.y-signalSize/2;
+ signal.width=signal.height=signalSize;
  pic.setAttribute('data-sun-scenery','');atmosphere.className='sun-atmosphere';
  signal.setAttribute('data-sun-signal','');const edges=document.createElement('canvas');
  edges.setAttribute('data-sun-wings','');edges.style.cssText='inset:0;width:100%;height:100%;mask-image:none;display:none';
  layer.append(edges,pic);atmosphere.append(layer,light,fx);stage.append(atmosphere,signal);
  const ctx=pic.getContext('2d'),g=fx.getContext('2d'),status=signal.getContext('2d');
+ status.translate(-signalX,-signalY);
  const motion=matchMedia('(prefers-reduced-motion: reduce)'),contrast=matchMedia('(forced-colors: active)');
  // A portal can mask a painted page from assistive technology. Only its paired
  // markers are layout-neutral. Keep native hidden/inert pages out of selection.
  const layoutHidden='[hidden],[data-app-shell-active-page=false],[aria-hidden=true]:not([data-aria-hidden=true]),[inert]:not([data-inert-ed=true])';
  const unavailable='[hidden],[data-app-shell-active-page=false],[aria-hidden=true],[inert]';
  const icons=createIcons(options.icons,layoutHidden);
- // Artwork coordinates. Keep the ring and its farewell sparkles beside the viewer-right horn.
- const ring={x:804,y:94};
  const editorSelector='[contenteditable="true"],[contenteditable="plaintext-only"],textarea';
  const protectedArea='[data-composer-request-card],[data-codex-composer-request-navigation],[role=dialog],dialog,[role=alertdialog],[aria-modal=true],[role=menu],[role=alert],.monaco-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[class*="diff-view" i],[class*="code-editor" i],[data-mcp-app-scroll-host]:not(.thread-scroll-container),[data-app-shell-trailing-sidebar]';
  let main,compose,editor,shellPage=false,busy=false,dark=false,moving=false;
+ // Resolve the initial lighting before building displacement maps. At
+ // night, constructing the day maps first only to discard them is costly.
+ rendered=phase();art=source(rendered);
  let actor=null,characterMotion=options.defaults.characterMotion;
  try{actor=createCharacter?.(ctx,art,original)}catch{/* Keep the original illustration and signals if local sampling is unavailable. */}
  let wind=null,environmentMotion=options.defaults.environmentMotion,windStrength=options.defaults.windStrength;
@@ -44,14 +53,19 @@
  try{wind=createEnvironment?.(ctx,g,art)}catch{/* Retain the still background and character. */}
  // The wind and cloth patches resample pixels on the renderer thread.
  // Pause only that clock during bursts, so there is no jump on resuming.
- let sceneryTime=0,yieldUntil=0;
- function yieldScenery(){yieldUntil=performance.now()+180}
- function suspendClock(){previous=null;dirty=true}
+ let sceneryTime=0,yieldUntil=0,sceneryUntil=0,reactionUntil=0,drawTimer=0;
+ function yieldScenery(){yieldUntil=performance.now()+400}
+ function stir(){sceneryUntil=performance.now()+3200}
+ function react(ms){
+  reactionUntil=Math.max(reactionUntil,performance.now()+ms);
+  wakeDraw();
+ }
+ function suspendClock(){previous=null;dirty=true;stir()}
 
  let customOpacity=options.defaults.backgroundOpacity;
  let backgroundLevel=options.defaults.backgroundLevel,inputFeedback=options.defaults.inputFeedback;
  let composing=false,glow,glowTimer,lastGlow=-Infinity;
- let marks=new Map(),next=new Map(),frame=0,lastFrame=0,dirty=true,clock='';
+ let marks=new Map(),next=new Map(),frame=0,dirty=true,clock='';
  function mark(n,k,v=''){
   if(!n)return;
   let keys=next.get(n);if(!keys)next.set(n,keys=new Set());keys.add(k);
@@ -91,17 +105,22 @@
  const responsive=()=>valid&&ready&&focused&&!document.hidden&&interaction&&characterMotion&&!!actor&&!motion.matches&&backgroundLevel!=='off';
  function greet(){
   if(!editorAvailable()||!focused||document.hidden||!ready)return false;
-  if(!greeted&&!engaged&&!busy&&responsive())companion.greet(elapsed);
+  if(!greeted&&!engaged&&!busy&&responsive()){companion.greet(elapsed);react(2100)}
   if(!greeted&&miniOn&&!busy)pet.greet();
   greeted=true;return true;
  }
- function activity(){if(responsive()){engaged=true;companion.wake(elapsed)}}
+ function activity(e){
+  if(e.type!=='scroll'){stir();wakeDraw()}
+  if(responsive()){engaged=true;companion.wake(elapsed)}
+ }
  function point(e){
   // Text overlays the face. Only use the pointer position, never the message.
   if(!responsive()||e.pointerType!=='mouse'||e.target.closest(protectedArea)||compose?.contains(e.target)){companion.leave();return}
   const r=pic.getBoundingClientRect();
   if(!r.width||!r.height)return;
-  companion.pointer(elapsed,((e.clientX-r.left)*1122/r.width-610)/405,((e.clientY-r.top)*1402/r.height-475)/370);
+  const x=((e.clientX-r.left)*1122/r.width-610)/405,y=((e.clientY-r.top)*1402/r.height-475)/370;
+  companion.pointer(elapsed,x,y);
+  if(Math.hypot(x,y)<=1.15)react(2450);
  }
  function leave(){companion.leave()}
  function watch(host){
@@ -120,16 +139,16 @@
  }
  const whispers=createWhisper(()=>({main,pic,valid:editorAvailable(),focused,busy,dark,forced:contrast.matches,study:options.sample&&options.study,
   level:original&&anchoredArt?backgroundLevel:"off",scene:anchoredArt&&art===original?"day":rendered,companion,ring,still:motion.matches||!characterMotion||!interaction,font:fonts.lily,entry:fonts.whisperEntry,anchor:fonts.anchor,
-  blink:()=>actor?.cloudBlink(elapsed)}));
+  blink:()=>{actor?.cloudBlink(elapsed);react(400)}}));
  function clearState(keepWhisper=false){
   if(!keepWhisper)whispers.clear();
   companion.reset(elapsed);composing=false;clearGlow();lastGlow=-Infinity;dirty=true;
-  if(wasSignal&&!document.hidden){status.clearRect(728,18,152,152);wasSignal=false}
+  if(wasSignal&&!document.hidden){status.clearRect(signalX,signalY,signalSize,signalSize);wasSignal=false}
  }
  function sense(ime){
   if(!responsive()||!editor?.isConnected)return;
   engaged=true;
-  if(!busy)companion.input(elapsed,ime);
+  if(!busy){companion.input(elapsed,ime);react(2400)}
  }
  function startComposition(){if(!whispers.retained())whispers.clear();composing=true;sense(true)}
  function endComposition(){composing=false;sense(false)}
@@ -180,8 +199,9 @@
  const nearbyCards=new Set();
  const cardVisibility=new IntersectionObserver(entries=>{
   for(const e of entries){
-   if(e.isIntersecting&&petRows.includes(e.target))nearbyCards.add(e.target);
-   else nearbyCards.delete(e.target);
+   if(e.isIntersecting&&petRows.includes(e.target)){
+    nearbyCards.add(e.target);composerSize.observe(e.target);
+   }else if(nearbyCards.delete(e.target))composerSize.unobserve(e.target);
   }
   queueMiniLayout();
  },{rootMargin:'100px 0px',scrollMargin:'100px 0px'});
@@ -314,10 +334,7 @@
  }
  let layoutKey='';
  const size=new ResizeObserver(()=>{layout();queueMiniLayout()});
- const composerSize=new ResizeObserver(entries=>{
-  if(entries.some(e=>nearbyCards.has(e.target)))yieldScenery();
-  queueMiniLayout();
- });
+ const composerSize=new ResizeObserver(queueMiniLayout);
  function layout(){
   const backing=stage.parentElement;
   if(!main||!backing)return;
@@ -336,7 +353,9 @@
   if(!w||!h||layoutKey===key)return;
   layoutKey=key;endFade();
   const {s:scale,left,top}=framing(w,h);
-  for(const c of [pic,fx,signal])Object.assign(c.style,{width:1122*scale+'px',height:1402*scale+'px',left:left+'px',top:top+'px'});
+  for(const c of [pic,fx])Object.assign(c.style,{width:1122*scale+'px',height:1402*scale+'px',left:left+'px',top:top+'px'});
+  Object.assign(signal.style,{width:signalSize*scale+'px',height:signalSize*scale+'px',
+   left:left+signalX*scale+'px',top:top+signalY*scale+'px'});
   if(clock)expand();dirty=true;whispers.refresh();wakeDraw();
  }
  function phase(choice=sceneChoice){
@@ -377,7 +396,7 @@
    const fade=snapshot.animate([{opacity:1},{opacity:0}],{duration:620,easing:'ease-in-out'});
    transition={snapshot,fade};fade.onfinish=endFade;
   }
-  rendered=key;
+  rendered=key;stir();
   if(nextArt===art)return;
   const old=art;art=nextArt;
   actor=wind=null;g.clearRect(0,0,1122,1402);
@@ -464,7 +483,7 @@
   if(host&&sideMismatch)mark(root,'data-sun-native-sidebar');
   fonts?.compatibility(composerMismatch,sideMismatch);
   const layoutChanged=changedPage||host!==main||box!==compose||activeEditor!==editor||valid!==unique;
-  if(layoutChanged)clearState();
+  if(layoutChanged){clearState();stir()}
   const canMeasure=!!(host&&unique&&!sideMismatch&&contextOn&&ready&&!box.closest(editorSelector));
   const contextChanged=canMeasure!==contextLayout;
   contextLayout=canMeasure;
@@ -480,10 +499,10 @@
    petRows=rows;petRails=rows.filter(n=>n.matches(petControls));
    cardVisibility.disconnect();nearbyCards.clear();
    for(const row of petRows){
-    composerSize.observe(row);
     if(row.matches(petFrames)){
+     // Check clearance conservatively until the first intersection result.
      nearbyCards.add(row);cardVisibility.observe(row);
-    }
+    }else composerSize.observe(row);
    }
   }
   selected=selection;compose=box;valid=unique;
@@ -599,13 +618,25 @@
   companion.signal(elapsed,busy);
   whispers.refresh();
   if(options.sample&&!greeted)greet();
-  if(changed)dirty=true;
+  if(changed){dirty=true;react(1050)}
   finish();
   layout();
   wakeDraw();
  }
  function wakeDraw(){
-  if(!frame&&main&&stage.isConnected&&!document.hidden)frame=requestAnimationFrame(draw);
+  if(frame||!main||!stage.isConnected||document.hidden||drawTimer&&!dirty)return;
+  clearTimeout(drawTimer);drawTimer=0;
+  frame=requestAnimationFrame(draw);
+ }
+ function cancelDraw(){
+  clearTimeout(drawTimer);drawTimer=0;
+  cancelAnimationFrame(frame);frame=0;previous=null;
+ }
+ // Sleep between paints, including on high refresh displays. A quiet page
+ // has neither a pending animation frame nor a polling timer for the scene.
+ function continueDraw(ms){
+  if(ms<=16){wakeDraw();return}
+  drawTimer=setTimeout(()=>{drawTimer=0;wakeDraw()},ms-6);
  }
  function draw(t){
   frame=0;
@@ -614,30 +645,27 @@
   const animate=visible&&characterMotion&&!!actor;
   const breeze=visible&&environmentMotion&&windStrength>0&&!!wind;
   const signalMoves=anchoredArt&&!still&&interaction&&characterMotion;
-  if(animate||breeze||signalMoves&&(busy||wasSignal))wakeDraw();
-  const hold=!focused||t<yieldUntil;
-  const dt=previous===null||still?0:Math.max(0,Math.min(100,t-previous));
+  // A guest may be painting continuously without mutating the host DOM.
+  // Keep the scene still while it is nearby, or while a reply is running.
+  const ambient=focused&&!busy&&!nearbyCards.size&&t<sceneryUntil&&(animate||breeze);
+  const hold=!ambient||t<yieldUntil;
+  const dt=previous===null||still?0:Math.max(0,Math.min(120,t-previous));
   elapsed+=dt;
   if(!hold)sceneryTime+=dt;
   previous=t;
   view=companion.sample(elapsed,{interactive:interaction&&valid&&ready,still:!animate,focused});
-  const quick=animate&&(view.quick||actor.active(elapsed)),force=dirty||moving&&!animate||wasStill!==still;
-  // Interactive guests may keep painting even when the host DOM is quiet.
-  const patchInterval=nearbyCards.size?90:40;
-  wasStill=still;
+  const force=dirty||moving&&!animate||wasStill!==still;
+  wasStill=still;dirty=false;
   const hasSignal=anchoredArt&&(view.alpha>0||view.burst>=0&&view.burst<1);
-  if(!force&&!animate&&!breeze&&(!signalMoves||!hasSignal&&!wasSignal)){previous=null;return}
-  const cadence=!focused?160:hold?(quick||hasSignal?34:110):
-   quick?16:animate||breeze?Math.max(47,patchInterval):busy?55:95;
-  if(!force&&(still||t-lastFrame<cadence))return;
-  lastFrame=t;dirty=false;
-
   if(!clock){if(art)drawArt(ctx,art);clock='painted';expand()}
-  const air=breeze?wind.sample(sceneryTime,windStrength/100):null;
+  const fabric=animate&&!hold&&(force||sceneryTime-lastFabric>=60);
+  const windFrame=breeze&&!hold&&(force||sceneryTime-lastWind>=60);
+  const air=breeze&&(fabric||windFrame)?wind.sample(sceneryTime,windStrength/100):null;
   if(!breeze)wind?.reset();
-  else if(force||!hold&&sceneryTime-lastWind>=patchInterval){
+  else if(windFrame){
    wind.draw(air,{margin:dustMargin,gain:dark?.28:.68});lastWind=sceneryTime;
   }
+  let quick=view.quick;
   if(animate){
    const pose=actor.pose(elapsed,sceneryTime);
    if(air?.hair){
@@ -645,13 +673,20 @@
     pose.sleeve=Math.max(-1.15,Math.min(1.15,pose.sleeve+.48*air.bell));
    }
    if(interaction&&valid&&ready)pose.gaze=view.gaze;
-   // Eye tracking may run at display rate. Keep the larger patches at idle cadence.
-   const fabric=force||!hold&&sceneryTime-lastFabric>=patchInterval;
-   actor.draw(elapsed,pose,fabric);moving=true;
+   quick||=actor.active(elapsed,pose);
+   actor.drawPose(pose,fabric);moving=true;
    if(fabric)lastFabric=sceneryTime;
   }else if(moving){actor.reset();moving=false}
   if(hasSignal||wasSignal)companion.paint(status,view,signalMoves?elapsed:0,dark);
   wasSignal=hasSignal;
+
+  // Finish the return glance or blink before parking. Streamed text and
+  // geometry notifications never extend either activity deadline.
+  const responding=animate&&(quick||t<reactionUntil||!['read','quiet','think'].includes(view.mode));
+  if(!focused||!ambient&&!responding&&!(signalMoves&&hasSignal)){previous=null;return}
+  if(responding&&quick)continueDraw(hold?32:16);
+  else if(ambient&&hold&&!responding)continueDraw(Math.min(110,Math.max(16,yieldUntil-t)));
+  else continueDraw(65);
  }
  function resume(e){
   // Focus can move inside the settings iframe without leaving this window.
@@ -659,7 +694,7 @@
   if(e.type==='focus'&&focused&&document.hasFocus())return;
   focused=e.type==='focus'||(e.type!=='blur'&&document.hasFocus());
   if(document.hidden){
-   cancelAnimationFrame(frame);frame=0;cancelAnimationFrame(miniFrame);miniFrame=0;pointerX=null;pet.mount(false);mini.remove();
+   cancelDraw();cancelAnimationFrame(miniFrame);miniFrame=0;pointerX=null;pet.mount(false);mini.remove();
   }
   suspendClock();clearState(options.privateOutput&&!document.hidden);sync();
  }
@@ -682,10 +717,16 @@
   let deferred=false;
   for(const r of records){
    const target=r.target;
+   // A chart can change hundreds of marks in a single animation frame.
+   // Their paint attributes do not change host layout or control ownership.
+   const chartPaint=target instanceof SVGElement&&(r.attributeName==='style'||r.attributeName==='class')&&
+    !compose?.contains(target)&&!target.contains(compose);
+   if(chartPaint&&deferred)continue;
    if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
    if(!deferred&&main?.contains(target)&&target.closest?.('[data-message-author-role],[data-turn-key],.thread-scroll-container')){
     yieldScenery();deferred=true;
    }
+   if(chartPaint)continue;
    if(r.type==='attributes'){
     if(petRows.includes(target)&&!target.matches(petTargets)){scheduleSync();return}
     if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&
@@ -707,8 +748,8 @@
    }else if([...r.removedNodes].some(n=>!n.isConnected&&n.matches?.('[data-sun-fonts]'))||
       (main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)||
       [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sun-icon],[data-sun-input-glow],[data-sun-context],[data-sun-fonts]')&&
-       (n.matches(regions)||n.querySelector(regions)||compose?.contains(target)&&!editor?.contains(target)&&
-        (n.matches('button')||n.querySelector('button'))))){scheduleSync();return}
+       (n.matches(regions)||n.childElementCount&&n.querySelector(regions)||compose?.contains(target)&&!editor?.contains(target)&&
+        (n.matches('button')||n.childElementCount&&n.querySelector('button'))))){scheduleSync();return}
   }
  });
  let testComposer=()=>['请从本地聊天内打开设置。','Open settings from a local chat.'];
@@ -726,7 +767,7 @@
   if(interaction!==interactive||characterMotion!==enabled)clearState();
   interaction=interactive;followPointer=follow;
   environmentMotion=environment;windStrength=strength;
-  characterMotion=enabled;dirty=true;
+  characterMotion=enabled;dirty=true;stir();
   customOpacity=opacity;backgroundLevel=level==='custom'&&opacity===0?'off':level;inputFeedback=feedback;
   fx.style.opacity=level==='custom'?String(opacity/100):'';
   if(!feedback)clearGlow();
@@ -768,7 +809,7 @@
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
   window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
-  clearTimeout(paintTimer);clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
+  clearTimeout(paintTimer);clearInterval(timer);cancelDraw();size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};

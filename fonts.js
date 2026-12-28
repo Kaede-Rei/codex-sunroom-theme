@@ -719,6 +719,18 @@
   }catch{warning=true}
  }
  const ids=['code-font-size','ui-font-size','code-font','font-family','content-font','mode','reduced-motion','theme'];
+ // One pass even on long transcripts with no settings panel. Keep priority,
+ // duplicate slots and document order when the app swaps settings pages.
+ function appearanceSlot(){
+  const slots=document.querySelectorAll('[id^="appearance-"],[data-settings-search-entry^="appearance-"]');
+  if(!slots.length)return;
+  for(const id of ids){
+   const key='appearance-'+id;
+   for(const node of slots){
+    if((node.id===key||node.getAttribute('data-settings-search-entry')===key)&&visibleSlot(node))return node;
+   }
+  }
+ }
  function visibleSlot(node){
   if(node.closest(layoutHidden))return false;
   const rect=node.getBoundingClientRect();
@@ -751,7 +763,7 @@
   host.toggleAttribute('dark',root.matches('[data-theme=dark],.dark,[data-color-mode=dark]')||getComputedStyle(root).colorScheme==='dark');
   frame?.contentDocument?.body.firstElementChild?.toggleAttribute('dark',host.hasAttribute('dark'));
   if(dlg.open&&!$('#pane-room').hidden)opacityControls();
-  const appearance=ids.flatMap(id=>[...document.querySelectorAll('#appearance-'+id+',[data-settings-search-entry="appearance-'+id+'"]')]).find(visibleSlot);
+  const appearance=appearanceSlot();
   const chat=document.querySelector('[data-sun-room]');
   let target=appearance,place='appearance';
   if(!target&&chat&&visibleSlot(chat)){

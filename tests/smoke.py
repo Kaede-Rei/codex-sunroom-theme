@@ -40,6 +40,7 @@ def rendering(root, edge):
     assert engine.art_payload() == (base64.b64encode(override.read_bytes()).decode('ascii'), False)
     override.unlink()
     assert engine.art_payload() == (background, True)
+    animated = engine.payload(sample=True, private_output=True) if edge else None
     (root / 'window.png').unlink()
     assert engine.art_payload()[0] and not engine.art_payload()[1]
     (root / 'placeholder.png').unlink()
@@ -71,9 +72,67 @@ window.cancelAnimationFrame=clearTimeout;
  const english=location.hash.startsWith('#en');
  document.documentElement.lang=english?'en-US':'zh-CN';
  result.textContent='starting theme';
+ if(location.hash==='#motion'){
+  document.hasFocus=()=>true;
+  // Exercise the active path even on a runner with desktop animations
+  // disabled. The separate en-reduced fixture covers the OS preference.
+  const query=window.matchMedia.bind(window);
+  window.matchMedia=q=>query(q==='(prefers-reduced-motion: reduce)'?'not all':q);
+  // The dump-dom virtual clock can expire while the PNG decoder works
+  // on another thread. Use a synchronous bitmap for the scheduling test.
+  window.createImageBitmap=async()=>{
+   const bitmap=new OffscreenCanvas(1122,1402);
+   bitmap.getContext('2d').fillRect(0,0,1122,1402);
+   return bitmap.transferToImageBitmap();
+  };
+ }
  const routeFixture=new URL('app://-/index.html');
  const port=await ((location)=>PAYLOAD)(routeFixture);
  if(!port?.view||!port?.context)throw Error('startup');
+ if(location.hash==='#motion'){
+  // Count paints under virtual time on a synthetic composer.
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const main=document.querySelector('main'),button=main.querySelector('footer button');
+  const editor=main.querySelector('[contenteditable]');
+  const click=()=>main.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+  const proto=CanvasRenderingContext2D.prototype,write=proto.putImageData;
+  let patches=0,frames=0;
+  proto.putImageData=function(...args){
+   if(this.canvas.hasAttribute('data-sun-scenery')&&args[0].width>200)patches++;
+   return write.apply(this,args);
+  };
+  const raf=window.requestAnimationFrame;
+  window.requestAnimationFrame=fn=>{if(fn.name==='draw')frames++;return raf(fn)};
+  sunroom.fonts({backgroundLevel:'soft',characterMotion:true,environmentMotion:true,interaction:true},false,1,null);
+  await pause(650);
+  if(!patches||!sunroom.state(false).environmentReady)throw Error('inactive artwork fixture');
+  const card=document.createElement('div');
+  card.dataset.visualizationFrameAnchor='test';
+  card.style.cssText='position:fixed;top:10px;left:420px;width:230px;height:80px';
+  main.querySelector('article').append(card);await pause(220);
+  patches=0;click();await pause(560);
+  if(patches)throw Error('heavy paint behind interactive card');
+  card.remove();await pause(180);click();await pause(650);
+  if(!patches)throw Error('scene did not resume');
+  const ring=document.querySelector('[data-sun-signal]');
+  const visible=()=>ring.getContext('2d').getImageData(0,0,ring.width,ring.height).data.some((v,i)=>i%4===3&&v);
+  button.setAttribute('aria-label','stop');await pause(380);patches=0;click();await pause(400);
+  if(patches||!visible()||ring.width>180||ring.height>180)throw Error('busy ring or scene');
+  button.setAttribute('aria-label','send');await pause(4200);
+  frames=patches=0;await pause(420);
+  if(visible()||frames||patches)throw Error('idle paint loop');
+  editor.dispatchEvent(new InputEvent('input',{bubbles:true,data:'x'}));await pause(280);
+  if(sunroom.state(false).mode!=='input')throw Error('missing input response');
+  await pause(2400);
+  if(sunroom.state(false).mode!=='read')throw Error('gaze did not settle');
+  window.dispatchEvent(new Event('blur'));await pause(200);frames=patches=0;await pause(400);
+  if(frames||patches)throw Error('background paint loop');
+  window.dispatchEvent(new Event('focus'));await pause(650);
+  if(!patches)throw Error('lost scene on resume');
+  sunroom.stop();frames=0;await pause(250);
+  if(frames)throw Error('scene timer survived stop');
+  result.textContent='passed';return;
+ }
  if(location.hash==='#desktop'){
   // Actual private-output mode, backed by synthetic policies only.
   const id='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -825,7 +884,12 @@ window.cancelAnimationFrame=clearTimeout;
  appearanceEntry.id='appearance-theme';appearanceEntry.textContent='Theme';pane.append(appearanceEntry);
  await sleep(180);
  if(sunroom.state().settingsSlot!=='appearance')throw Error('appearance entry not detected');
- appearanceEntry.remove();await sleep(180);
+ const high=document.createElement('div'),hiddenSlot=document.createElement('div');
+ high.dataset.settingsSearchEntry='appearance-mode';high.textContent='Mode';
+ hiddenSlot.id='appearance-code-font';hiddenSlot.textContent='Code';hiddenSlot.hidden=true;
+ pane.append(hiddenSlot,high);await sleep(180);
+ if(!high.nextElementSibling?.hasAttribute('data-sun-fonts'))throw Error('appearance priority or visibility');
+ high.remove();hiddenSlot.remove();appearanceEntry.remove();await sleep(180);
  if(!sidebar.querySelector('[data-sun-fonts]'))throw Error('appearance entry not released');
  const qsa=document.querySelectorAll;
  let scans=0;
@@ -843,6 +907,9 @@ window.cancelAnimationFrame=clearTimeout;
   stream.querySelector('img').setAttribute('aria-hidden',String(i%2===0));
   await Promise.resolve();
  }
+ const bar=stream.querySelector('rect');
+ for(let i=0;i<120;i++){bar.style.opacity=String((i%5)/5);bar.classList.toggle('active')}
+ await sleep(100);
  if(scans!==0)throw Error('rendered content rescanned all pages '+scans);
  // A nested ownership change still has to invalidate the current meter immediately.
  const conflict=document.createElement('div');
@@ -1087,7 +1154,9 @@ window.cancelAnimationFrame=clearTimeout;
     if not edge:
         print('PASS source, artwork handling and payload. Renderer skipped without --edge.')
         return
-    for locale in ('en', 'zh', 'en-reduced', 'desktop'):
+    for locale in ('en', 'zh', 'en-reduced', 'desktop', 'motion'):
+        if locale=='motion':
+            page.write_text(fixture.replace('PAYLOAD',animated), 'utf8')
         if locale=='desktop':
             page.write_text(fixture.replace('PAYLOAD',engine.payload(private_output=True)), 'utf8')
         output = subprocess.run([str(edge), '--headless=new', '--disable-gpu', '--no-first-run',
@@ -1099,7 +1168,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: desktop recovery, streaming SVG/image updates, visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: idle and busy paint budgets, activity resume, desktop recovery, streaming SVG/image updates, visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

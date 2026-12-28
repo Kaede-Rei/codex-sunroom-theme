@@ -130,7 +130,7 @@
   const temp=document.createElement('canvas');temp.width=w;temp.height=h;
   const g=temp.getContext('2d',{willReadFrequently:true});
   g.drawImage(art,x,y,w,h,0,0,w,h);
-  const src=g.getImageData(0,0,w,h).data,out=g.getImageData(0,0,w,h),dst=out.data;
+  const out=g.getImageData(0,0,w,h),dst=out.data,src=dst.slice();
   const data=[];
   for(let j=8;j<h-8;j++)for(let i=8;i<w-8;i++){
    const [a,b,c=0]=weights(x+i,y+j);
@@ -140,7 +140,7 @@
   const m=Float32Array.from(data);
   return (p,q,r=0)=>{
    for(let i=0;i<m.length;i+=4){
-    const k=m[i],dx=m[i+1]*p+m[i+3]*r,dy=m[i+2]*q;
+    const k=m[i]|0,dx=m[i+1]*p+m[i+3]*r,dy=m[i+2]*q;
     const ix=Math.floor(dx),iy=Math.floor(dy),fx=dx-ix,fy=dy-iy;
     const j=k+4*(iy*w+ix),l=j+w*4;
     for(let ch=0;ch<3;ch++){
@@ -254,40 +254,44 @@
    cloud:Math.sin(scenery*Math.PI*2/3570)*.84+.16*Math.sin(scenery*Math.PI*2/5310),
    cloudBlink:Math.max(event(t,clouds,1.27),blink((t-cloudForced)*1.27))};
  }
- let lastEyes=null;
+ // The eye and cloud regions persist between frames. An unchanged gaze
+ // should not dirty the large artwork canvas for each turn of the busy ring.
+ let lastEyes=null,lastCloud=null,lastBlink=0;
  function drawEyes(p){
-  if(!p.blink&&!p.gaze.some(Boolean)){restore(...region);lastEyes=null;return}
-  if(!tile||!lastEyes||lastEyes.blink!==p.blink||p.gaze.some((v,i)=>v!==lastEyes.gaze[i])){
-   eyeRestore(...region);
-   eye(0,p.blink,p.gaze[0],p.gaze[1]);eye(1,p.blink,p.gaze[2],p.gaze[3]);
-   if(tile){
-    brush.save();
-    brush.globalCompositeOperation='multiply';brush.drawImage(light.gain,rx,ry);
-    brush.globalCompositeOperation='lighter';brush.drawImage(light.floor,rx,ry);
-    brush.restore();
-    lastEyes={blink:p.blink,gaze:p.gaze.slice()};
-   }
+  if(lastEyes&&lastEyes.blink===p.blink&&p.gaze.every((v,i)=>v===lastEyes.gaze[i]))return;
+  lastEyes={blink:p.blink,gaze:p.gaze.slice()};
+  if(!p.blink&&!p.gaze.some(Boolean)){restore(...region);return}
+  eyeRestore(...region);
+  eye(0,p.blink,p.gaze[0],p.gaze[1]);eye(1,p.blink,p.gaze[2],p.gaze[3]);
+  if(tile){
+   brush.save();
+   brush.globalCompositeOperation='multiply';brush.drawImage(light.gain,rx,ry);
+   brush.globalCompositeOperation='lighter';brush.drawImage(light.floor,rx,ry);
+   brush.restore();
+   ctx.drawImage(tile,rx,ry);
   }
-  if(tile)ctx.drawImage(tile,rx,ry);
  }
- function draw(t,override,fabric=true){
-  const p=Object.assign(pose(t),override);
+ function drawPose(p,fabric=true){
   drawEyes(p);
   if(fabric){
    chest(p.breath,p.breath,p.hair);palm(p.wrist,p.wrist,p.curl);tips(p.hair,p.hair);
    leftLocks(p.hair,p.hair);rightLocks(p.hair,p.hair);
    leftCuff(p.sleeve,p.sleeve);rightCuff(p.sleeve,p.sleeve);
   }
+  if(p.cloud===lastCloud&&p.cloudBlink===lastBlink)return p;
+  lastCloud=p.cloud;lastBlink=p.cloudBlink;
   puff(p.cloud,p.cloud);
   if(p.cloudBlink>0){cloudEye(575.2,192.8,p.cloud,p.cloudBlink);cloudEye(605.5,199.2,p.cloud,p.cloudBlink)}
   return p;
  }
+ function draw(t,override,fabric=true){return drawPose(Object.assign(pose(t),override),fabric)}
  function reset(){
+  lastEyes=lastCloud=null;lastBlink=0;
   from=to=[0,0,0,0];target='up';forced=cloudForced=-1e6;
   restore(476,410,276,152);restore(485,610,351,314);restore(852,482,124,98);restore(528,133,154,111);
   restore(427,561,114,193);restore(252,580,166,234);restore(840,590,136,222);
   restore(270,754,214,287);restore(714,924,202,122);
  }
- return {direction:name=>eyes.flatMap(e=>[e.dx[names.indexOf(name)],e.dy[names.indexOf(name)]]),look,draw,reset,pose,blink:t=>{forced=t},cloudBlink:t=>{cloudForced=t},
-  active:t=>t-change<200||pose(t).blink>0||pose(t).cloudBlink>0};
+ return {direction:name=>eyes.flatMap(e=>[e.dx[names.indexOf(name)],e.dy[names.indexOf(name)]]),look,draw,drawPose,reset,pose,blink:t=>{forced=t},cloudBlink:t=>{cloudForced=t},
+  active:(t,p=pose(t))=>t-change<200||p.blink>0||p.cloudBlink>0};
 })

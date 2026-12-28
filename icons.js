@@ -285,10 +285,10 @@
   for(const {native} of shown.get(el).parts)native.setAttribute('data-sun-icon-original','');
  }
  function collect(node,items){
-  if(!(node instanceof Element)||node.closest('[data-sun-icon]'))return;
+  if(!(node instanceof Element)||!node.isConnected||node.closest('[data-sun-icon]'))return;
   const owner=node.closest(control);
   if(owner)items.add(owner);
-  for(const item of node.querySelectorAll(control))items.add(item);
+  if(node.childElementCount)for(const item of node.querySelectorAll(control))items.add(item);
  }
  const maskAttrs=['aria-hidden','data-aria-hidden','inert','data-inert-ed'];
  const masked=new WeakSet();
@@ -297,7 +297,7 @@
   let removed=false;
   for(const r of records){
    const el=r.target;
-   if(el.closest('[data-sun-icon]'))continue;
+   if(!el.isConnected||el.closest('[data-sun-icon]'))continue;
    // A temporary mask does not change any icon. Avoid scanning the whole
    // transcript on both edges of an overlay, even if it contains many turns.
    if(r.type==='attributes'&&maskAttrs.includes(r.attributeName)){
@@ -318,7 +318,7 @@
    if(r.type==='childList'){
     for(const node of r.addedNodes)collect(node,items);
     removed||=[...r.removedNodes].some(n=>n instanceof Element&&!n.hasAttribute('data-sun-icon'));
-   }else if(!owner)collect(el,items);
+   }else if(!owner&&el.childElementCount)collect(el,items);
   }
   if(removed){
    for(const el of shown.keys())if(!el.isConnected)remove(el);
