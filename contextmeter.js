@@ -1,4 +1,4 @@
-(function createContextMeter(){
+(function createContextMeter(onPlacement){
  'use strict';
  const slot=document.createElement('div'),chip=document.createElement('span'),tip=document.createElement('div');
  slot.dataset.sunContext='';
@@ -122,7 +122,8 @@
  function clear(){
   sizes.disconnect();cancelAnimationFrame(frame);frame=0;
   box=editor=epoch=null;value=undefined;
-  hide();slot.remove();
+  hide();
+  if(slot.parentNode){slot.remove();onPlacement?.()}
  }
  function configure(next,lang,selected){
   if(mode===next&&language===lang&&fields===selected)return;
@@ -138,7 +139,7 @@
   if(box!==owner||editor!==input||slot.parentNode!==box){
    clear();box=owner;editor=input;
    for(const copy of box.querySelectorAll(':scope > [data-sun-context]'))copy.remove();
-   box.append(slot);
+   box.append(slot);onPlacement?.();
    sizes.observe(box);sizes.observe(slot);sizes.observe(chip);
   }
   if(epoch!==id){epoch=id;value=undefined;render()}

@@ -243,14 +243,15 @@
  const cycles=[2150,6830,11210,11590,17360,22890,26500,32990,37940,43510,43920,49410,54660,59440];
  const clouds=[3970,9890,15760,23900,30500,36520,42040,50700,57200];
  const event=(t,seq,speed=1)=>seq.reduce((v,start)=>Math.max(v,blink((t%63000-start)*speed)),0);
- function pose(t){
-  const phase=t*Math.PI*2/4900+.17*Math.sin(t*Math.PI*2/16100);
+ // Cloth follows the scenery clock. Blinks and gaze stay on interaction time.
+ function pose(t,scenery=t){
+  const phase=scenery*Math.PI*2/4900+.17*Math.sin(scenery*Math.PI*2/16100);
   return {wrist:.85*Math.sin(phase-.35)+.15*Math.sin(phase*1.65-.45),
    curl:Math.sin(phase-.71),gaze:gaze(t),blink:Math.max(event(t,cycles),blink(t-forced)),
    breath:Math.sin(phase)*.88+.12*Math.sin(phase*2-.6),
    hair:Math.sin(phase-.49)*.83+.17*Math.sin(phase*1.81-.55),
    sleeve:.78*Math.sin(phase-.94)+.22*Math.sin(phase*1.42-.7),
-   cloud:Math.sin(t*Math.PI*2/3570)*.84+.16*Math.sin(t*Math.PI*2/5310),
+   cloud:Math.sin(scenery*Math.PI*2/3570)*.84+.16*Math.sin(scenery*Math.PI*2/5310),
    cloudBlink:Math.max(event(t,clouds,1.27),blink((t-cloudForced)*1.27))};
  }
  let lastEyes=null;

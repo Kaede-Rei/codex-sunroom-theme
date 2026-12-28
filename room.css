@@ -102,12 +102,11 @@ html[data-sun-dark] [data-sun-palette][data-sun-room=night]{--sun-bubble:#273455
  --composer-layout-surface-shadow:none!important;
  --composer-layout-surface-backdrop-filter:none!important;
  border:1px solid transparent!important;border-radius:23px!important;
- background:linear-gradient(var(--sun-glass-solid),var(--sun-glass-solid)) padding-box,var(--sun-edge) border-box!important;
+ /* The edge gradient already paints an opaque base. Sampling the moving
+    transcript behind it adds a blur pass with no visible detail to recover. */
+ background:linear-gradient(145deg,var(--sun-glass-top),var(--sun-glass-bottom)) padding-box,var(--sun-edge) border-box!important;
+ backdrop-filter:none!important;
  box-shadow:inset 0 1px 0 var(--sun-glint),0 9px 28px -12px var(--sun-depth)!important;
- @supports (backdrop-filter:blur(1px)){
-  background:linear-gradient(145deg,var(--sun-glass-top),var(--sun-glass-bottom)) padding-box,var(--sun-edge) border-box!important;
-  backdrop-filter:blur(8px) saturate(108%)
- }
  & :is([class*="ComposerSurface-"],.composer-surface-chrome){
   background:transparent!important;box-shadow:none!important
  }
@@ -486,7 +485,11 @@ html[data-sun-dark] [data-sun-icon=new-chat] [stroke=white]{stroke:#213756!impor
 [data-sun-icon-control][aria-pressed=true] [data-sun-icon] .mist{fill:var(--sun-icon-blue)!important}
 [data-sun-icon-control][aria-expanded=true] [data-sun-icon=select] g{transform:rotate(180deg);transform-origin:center}
 [data-sun-icon-control][aria-expanded=true] [data-sun-icon=panel] g{transform:scaleX(-1);transform-origin:center}
-[data-sun-mini-girl]{position:fixed!important;display:block;aspect-ratio:1;height:auto!important;transform:translateY(-100%);z-index:20;pointer-events:none!important;user-select:none!important;-webkit-user-drag:none;filter:drop-shadow(0 1px 1px #5c557a48);transition:left 100ms ease-out}
+/* Keep the native footer anchor and give the pet a separate unscoped name. */
+@supports (top:anchor(--sun-seat top)){
+ [data-sun-composer][data-sun-pet-seat]{anchor-name:--sun-seat,var(--thread-composer-anchor,--sun-seat)}
+}
+[data-sun-mini-girl]{position:fixed!important;display:block;aspect-ratio:1;height:auto!important;transform:translateY(-100%);z-index:20;pointer-events:none!important;user-select:none!important;-webkit-user-drag:none;filter:drop-shadow(0 1px 1px #5c557a48);transition:translate 100ms ease-out}
 @media(prefers-reduced-motion:reduce){[data-sun-mini-girl]{transition:none}}
 @media print,(forced-colors:active){[data-sun-mini-girl]{display:none!important}}
 

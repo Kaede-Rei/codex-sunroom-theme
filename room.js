@@ -42,6 +42,10 @@
  let wind=null,environmentMotion=options.defaults.environmentMotion,windStrength=options.defaults.windStrength;
  let elapsed=0,previous=null,lastWind=-Infinity,lastFabric=-Infinity,dustMargin=0,wasStill=false,wasSignal=false;
  try{wind=createEnvironment?.(ctx,g,art)}catch{/* Retain the still background and character. */}
+ // The wind and cloth patches resample pixels on the renderer thread.
+ // Pause only that clock during bursts, so there is no jump on resuming.
+ let sceneryTime=0,yieldUntil=0;
+ function yieldScenery(){yieldUntil=performance.now()+180}
  function suspendClock(){previous=null;dirty=true}
 
  let customOpacity=options.defaults.backgroundOpacity;
@@ -130,6 +134,7 @@
  function startComposition(){if(!whispers.retained())whispers.clear();composing=true;sense(true)}
  function endComposition(){composing=false;sense(false)}
  function input(event){
+  yieldScenery();
   if(!whispers.retained())whispers.clear();
   if(composing||event.isComposing){sense(true);return}
   sense(false);
@@ -143,7 +148,7 @@
  const mini=document.createElement('div');
  mini.setAttribute('aria-hidden','true');mini.inert=true;mini.dataset.sunMiniGirl='';
  const pet=createMiniPet(mini,options,motion);
- const meter=createContextMeter();
+ const meter=createContextMeter(queueMiniLayout);
  let refreshChatView=()=>{},contextLayout=false,contextOn=false;
  let miniOn=options.defaults.miniDragon,miniMode=options.defaults.miniDragonPosition;
  let miniPercent=options.defaults.miniDragonPercent,pointerX=null,miniFrame=0;
@@ -168,21 +173,33 @@
  const frameAttrs=['data-visualization-frame-anchor','data-visualization-thread-frame','data-visualization-content-bounds'];
  const petFrames=frameAttrs.map(name=>'['+name+']').join(',')+',[data-wide-markdown-block-kind=visualization]';
  const petTargets=petControls+','+petFrames;
- let petRows=[],petCards=[],landing=null;
+ const canAnchor=CSS.supports('top:anchor(--sun-seat top)');
+ let petRows=[],petRails=[],landing=null,miniCovered=false;
+ // Observe the outer host, never the frame document. Offscreen history
+ // should not incur a geometry read for each pointer or scroll event.
+ const nearbyCards=new Set();
+ const cardVisibility=new IntersectionObserver(entries=>{
+  for(const e of entries){
+   if(e.isIntersecting&&petRows.includes(e.target))nearbyCards.add(e.target);
+   else nearbyCards.delete(e.target);
+  }
+  queueMiniLayout();
+ },{rootMargin:'100px 0px',scrollMargin:'100px 0px'});
  function coversCard(left,top,width){
-  return petCards.some(node=>{
+  for(const node of nearbyCards){
    const r=node.getBoundingClientRect();
-   return r.width>0&&r.height>0&&r.right>left&&r.left<left+width&&r.bottom>top-width&&r.top<top-5&&
-    node.checkVisibility({visibilityProperty:true,opacityProperty:true});
-  });
+   if(r.width>0&&r.height>0&&r.right>left&&r.left<left+width&&r.bottom>top-width&&r.top<top-5&&
+      node.checkVisibility({visibilityProperty:true,opacityProperty:true}))return true;
+  }
+  return false;
  }
  function queueMiniLayout(){landing=null;queueMini()}
  function petBounds(rect){
-  if(!petRows.length)return rect;
+  if(!petRails.length)return rect;
   if(landing&&landing.x===rect.left&&landing.y===rect.top&&landing.w===rect.width)return landing.edge;
   let edge=rect;
   // Request cards are deliberately excluded by shown() for input ownership.
-  const rows=petRows.filter(n=>n.matches(petControls)&&!n.closest(layoutHidden+',article,[data-turn-key],[data-message-author-role],[data-final-response],[role=menu],[data-app-shell-trailing-sidebar]')&&
+  const rows=petRails.filter(n=>!n.closest(layoutHidden+',article,[data-turn-key],[data-message-author-role],[data-final-response],[role=menu],[data-app-shell-trailing-sidebar]')&&
    n.checkVisibility({visibilityProperty:true,opacityProperty:true})).map(n=>n.getBoundingClientRect()).filter(r=>
    r.height>0&&r.top<rect.top&&r.bottom<=rect.top+36&&
    Math.min(rect.right,r.right)-Math.max(rect.left,r.left)>=rect.width*.45);
@@ -202,16 +219,24 @@
   const start=Math.max(rect.left,edge.left)+3,end=Math.min(rect.right,edge.right)-width-3;
   if(rect.width<100||end<start||top<width||rect.top>innerHeight||rect.right<=0||rect.left>=innerWidth||
      top<=rect.top&&top-width<main.getBoundingClientRect().top){pet.mount(false);mini.remove();return}
-  if(!mini.isConnected)document.body.append(mini);
   let left=start+(end-start)*miniPercent/100;
   if(miniMode==='follow'){
    const x=pointerX??caretX()??(start+width/2+4);
    left=Math.max(start,Math.min(end,x-width/2));
   }
-  // Preserve the pose and timers while the pet would cover a card or modal.
-  mini.style.visibility=document.querySelector('dialog[open],[aria-modal=true]')||coversCard(left,top,width)?'hidden':'';
-  mini.style.width=width+'px';mini.style.left=Math.round(left)+'px';mini.style.top=Math.round(top)+'px';
-  mini.style.setProperty('--pet-width',width+'px');
+  const covered=miniCovered||coversCard(left,top,width);
+  // The usage row can move the composer without changing its dimensions.
+  // Follow its border in layout, even between two animation frames. Keep
+  // measured positions for rails, request cards and clients without anchors.
+  const seat=canAnchor&&edge.top===rect.top&&compose.hasAttribute('data-sun-pet-seat');
+  mini.style.top=seat?'calc(anchor(--sun-seat top, '+rect.top+'px) + 5px)':Math.round(top)+'px';
+  mini.style.left=seat?'anchor(--sun-seat left, '+rect.left+'px)':'0px';
+  mini.style.translate=Math.round(left-(seat?rect.left:0))+'px';
+  mini.style.visibility=covered?'hidden':'';
+  if(mini.style.width!==width+'px'){
+   mini.style.width=width+'px';mini.style.setProperty('--pet-width',width+'px');
+  }
+  if(!mini.isConnected)document.body.append(mini);
   pet.setRoom(left-start>end-left?start-left:end-left);
   pet.mount(true);
  }
@@ -244,7 +269,13 @@
    }
   },miniListen);
  }
- document.addEventListener('scroll',queueMiniLayout,miniListen);
+ document.addEventListener('scroll',e=>{
+  yieldScenery();
+  if(!compose?.hasAttribute('data-sun-pet-seat')||nearbyCards.size||petRails.length||e.target===document||e.target.contains?.(compose))queueMiniLayout();
+ },miniListen);
+ document.addEventListener('load',e=>{
+  if(e.target.matches?.('img,iframe,video,webview')&&main?.contains(e.target))yieldScenery();
+ },miniListen);
  window.addEventListener('resize',queueMiniLayout,miniListen);
  function useEditor(next){
   if(next===editor)return;
@@ -283,7 +314,10 @@
  }
  let layoutKey='';
  const size=new ResizeObserver(()=>{layout();queueMiniLayout()});
- const composerSize=new ResizeObserver(queueMiniLayout);
+ const composerSize=new ResizeObserver(entries=>{
+  if(entries.some(e=>nearbyCards.has(e.target)))yieldScenery();
+  queueMiniLayout();
+ });
  function layout(){
   const backing=stage.parentElement;
   if(!main||!backing)return;
@@ -436,15 +470,21 @@
   contextLayout=canMeasure;
   if(contextChanged&&!contextLayout)meter.clear();
   // Keep pointer/caret tracking independent of control discovery and layout.
+  miniCovered=!!(miniOn&&box&&document.querySelector('dialog[open],[aria-modal=true]'));
   const scope=box?.closest('[data-app-shell-active-page]')||host;
-  const rows=miniOn&&box&&scope?[...scope.querySelectorAll(petTargets)].filter(n=>
+  const rows=box&&scope?[...scope.querySelectorAll(miniOn?petTargets:petFrames)].filter(n=>
    host.contains(n)&&!n.contains(box)&&!n.parentElement.closest(petFrames)):[];
   if(box!==compose||rows.length!==petRows.length||rows.some((row,i)=>row!==petRows[i])){
    composerSize.disconnect();
    if(box)composerSize.observe(box);
-   petRows=rows;
-   petCards=rows.filter(n=>n.matches(petFrames));
-   for(const row of petRows)composerSize.observe(row);
+   petRows=rows;petRails=rows.filter(n=>n.matches(petControls));
+   cardVisibility.disconnect();nearbyCards.clear();
+   for(const row of petRows){
+    composerSize.observe(row);
+    if(row.matches(petFrames)){
+     nearbyCards.add(row);cardVisibility.observe(row);
+    }
+   }
   }
   selected=selection;compose=box;valid=unique;
   shellPage=page;
@@ -518,6 +558,12 @@
   if(!shared&&(!host.style.position||host.style.position==='static')&&
      (host.hasAttribute('data-sun-pos')||getComputedStyle(host).position==='static'))mark(host,'data-sun-pos');
   mark(box,'data-sun-composer');
+  if(box&&miniOn&&canAnchor){
+   // Keep Codex's scoped --thread-composer anchor. Unknown app anchors
+   // stay native and use the measured fallback above.
+   const name=box.hasAttribute('data-sun-pet-seat')?'none':getComputedStyle(box).anchorName;
+   if(name==='none'||name==='--thread-composer')mark(box,'data-sun-pet-seat');
+  }
   mark(box?.closest('[data-thread-scroll-footer]'),'data-sun-composer-footer');
   if(box&&(inputFeedback||contextLayout)&&(box.hasAttribute('data-sun-composer-pos')||getComputedStyle(box).position==='static'))mark(box,'data-sun-composer-pos');
   const clean=node=>{for(let p=node?.parentElement;p&&p!==host&&host.contains(p);p=p.parentElement){
@@ -569,33 +615,40 @@
   const breeze=visible&&environmentMotion&&windStrength>0&&!!wind;
   const signalMoves=anchoredArt&&!still&&interaction&&characterMotion;
   if(animate||breeze||signalMoves&&(busy||wasSignal))wakeDraw();
-  if(previous!==null&&!still)elapsed+=Math.max(0,Math.min(100,t-previous));
+  const hold=!focused||t<yieldUntil;
+  const dt=previous===null||still?0:Math.max(0,Math.min(100,t-previous));
+  elapsed+=dt;
+  if(!hold)sceneryTime+=dt;
   previous=t;
   view=companion.sample(elapsed,{interactive:interaction&&valid&&ready,still:!animate,focused});
   const quick=animate&&(view.quick||actor.active(elapsed)),force=dirty||moving&&!animate||wasStill!==still;
+  // Interactive guests may keep painting even when the host DOM is quiet.
+  const patchInterval=nearbyCards.size?90:40;
   wasStill=still;
   const hasSignal=anchoredArt&&(view.alpha>0||view.burst>=0&&view.burst<1);
   if(!force&&!animate&&!breeze&&(!signalMoves||!hasSignal&&!wasSignal)){previous=null;return}
-  if(!force&&(still||t-lastFrame<(!focused?160:quick?16:animate||breeze?47:busy?55:95)))return;
+  const cadence=!focused?160:hold?(quick||hasSignal?34:110):
+   quick?16:animate||breeze?Math.max(47,patchInterval):busy?55:95;
+  if(!force&&(still||t-lastFrame<cadence))return;
   lastFrame=t;dirty=false;
 
   if(!clock){if(art)drawArt(ctx,art);clock='painted';expand()}
-  const air=breeze?wind.sample(elapsed,windStrength/100):null;
+  const air=breeze?wind.sample(sceneryTime,windStrength/100):null;
   if(!breeze)wind?.reset();
-  else if(force||elapsed-lastWind>=40){
-   wind.draw(air,{margin:dustMargin,gain:dark?.28:.68});lastWind=elapsed;
+  else if(force||!hold&&sceneryTime-lastWind>=patchInterval){
+   wind.draw(air,{margin:dustMargin,gain:dark?.28:.68});lastWind=sceneryTime;
   }
   if(animate){
-   const pose=actor.pose(elapsed);
+   const pose=actor.pose(elapsed,sceneryTime);
    if(air?.hair){
     pose.hair=Math.max(-1.15,Math.min(1.15,pose.hair+.6*air.hair));
     pose.sleeve=Math.max(-1.15,Math.min(1.15,pose.sleeve+.48*air.bell));
    }
    if(interaction&&valid&&ready)pose.gaze=view.gaze;
    // Eye tracking may run at display rate. Keep the larger patches at idle cadence.
-   const fabric=force||elapsed-lastFabric>=40;
+   const fabric=force||!hold&&sceneryTime-lastFabric>=patchInterval;
    actor.draw(elapsed,pose,fabric);moving=true;
-   if(fabric)lastFabric=elapsed;
+   if(fabric)lastFabric=sceneryTime;
   }else if(moving){actor.reset();moving=false}
   if(hasSignal||wasSignal)companion.paint(status,view,signalMoves?elapsed:0,dark);
   wasSignal=hasSignal;
@@ -606,7 +659,7 @@
   if(e.type==='focus'&&focused&&document.hasFocus())return;
   focused=e.type==='focus'||(e.type!=='blur'&&document.hasFocus());
   if(document.hidden){
-   cancelAnimationFrame(frame);frame=0;cancelAnimationFrame(miniFrame);miniFrame=0;pet.mount(false);mini.remove();
+   cancelAnimationFrame(frame);frame=0;cancelAnimationFrame(miniFrame);miniFrame=0;pointerX=null;pet.mount(false);mini.remove();
   }
   suspendClock();clearState(options.privateOutput&&!document.hidden);sync();
  }
@@ -626,12 +679,17 @@
   '[data-composer-leading-controls]','[data-composer-trailing-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
  const observer=new MutationObserver(records=>{
+  let deferred=false;
   for(const r of records){
    const target=r.target;
    if(target.closest?.('[data-sun-context],[data-sun-context-tip],[data-sun-decor],[data-sun-mini-girl],[data-sun-fonts]'))continue;
+   if(!deferred&&main?.contains(target)&&target.closest?.('[data-message-author-role],[data-turn-key],.thread-scroll-container')){
+    yieldScenery();deferred=true;
+   }
    if(r.type==='attributes'){
     if(petRows.includes(target)&&!target.matches(petTargets)){scheduleSync();return}
-    if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&petRows.some(row=>target.contains(row)))queueMiniLayout();
+    if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&
+       (petRails.some(row=>target.contains(row))||nearbyCards.has(target)))queueMiniLayout();
     // The app resizes / hides the active column via inline styles. Also
     // catch a hidden ancestor becoming visible after ownership was released.
     if(r.attributeName==='style'&&target!==editor&&!target.contains(compose)&&
@@ -643,7 +701,7 @@
     if(target===main||target===compose||target===editor||target.contains(compose)||
        target.matches(regions+',aside,[data-sun-sidebar],[data-sun-native-region]')||target===root||
        compose?.contains(target)&&!editor?.contains(target)||
-       r.attributeName==='aria-current'||r.attributeName==='data-app-action-sidebar-thread-active'){
+       r.attributeName==='aria-current'||r.attributeName==='aria-modal'||r.attributeName==='data-app-action-sidebar-thread-active'){
      scheduleSync();return
     }
    }else if([...r.removedNodes].some(n=>!n.isConnected&&n.matches?.('[data-sun-fonts]'))||
@@ -695,7 +753,7 @@
  observeHead();
  observer.observe(root,{attributes:true,attributeFilter:['class','data-theme','data-color-mode','lang']});
  observer.observe(document.body,{subtree:true,childList:true,attributes:true,
-  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement',...frameAttrs,'data-wide-markdown-block-kind','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
+  attributeFilter:['class','style','data-theme','data-color-mode','data-composer-surface-variant','data-composer-utility-rail','data-composer-request-card','data-codex-composer-request-navigation','data-composer-rail-placement',...frameAttrs,'data-wide-markdown-block-kind','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id','data-map-composer-conversation','aria-current','data-app-shell-active-page','role','contenteditable','aria-labelledby','aria-label','aria-hidden','data-aria-hidden','data-inert-ed','aria-modal','open','aria-disabled','aria-busy','hidden','inert','disabled','title','data-tooltip','data-composer-trailing-controls']});
  window.addEventListener("resize",scheduleSync);
  const timer=setInterval(scheduleSync,65000);sync();fonts.sync();wakeDraw();
  const reset=()=>{clearState();pet.motionChanged();fonts.previewMotionChanged();dirty=true;sync()};motion.addEventListener('change',reset);contrast.addEventListener('change',reset);
@@ -710,7 +768,7 @@
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
   window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
-  clearTimeout(paintTimer);clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();motion.removeEventListener('change',reset);
+  clearTimeout(paintTimer);clearInterval(timer);cancelAnimationFrame(frame);size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};
@@ -906,19 +964,35 @@
    return 'manual';
   }
   testComposer=(chat,line,current)=>line?sendTest(chat,line,current):canTest(chat);
+  // Replacing formula, image or SVG children isn't a change of chat. Inspect
+  // only changed subtrees for ownership markers, never rescan the page for
+  // every paint. All output entry points still verify the live view directly.
+  const mask=['hidden','inert','aria-hidden'];
+  const ownership=[activePage,activeRow,'[data-response-update-thread]','[data-response-update-turn]',
+   '[data-above-composer-conversation-id]','[data-map-composer-conversation]','[data-talvt-turn-state]'].join(',');
+  function carriesView(n){
+   return n.nodeType===Node.ELEMENT_NODE&&(n===editor||n.contains(compose)||n.contains(editor)||
+    n.matches(ownership)||n.childElementCount>0&&n.querySelector(ownership));
+  }
   function redrawGuard(records){
-   // Text streaming cannot change thread IDs. Keep synchronous checks for
-   // element replacement, visibility, changed ownership and every delivery.
-   if(records.every(r=>r.type==='childList'&&r.target.closest?.('[data-message-author-role],[data-sun-context]')&&
-      [...r.addedNodes,...r.removedNodes].every(n=>n.nodeType===Node.TEXT_NODE)))return;
-   view()
+   for(const r of records){
+    if(r.type==='attributes'){
+     if(!mask.includes(r.attributeName)||carriesView(r.target))return view();
+    }else{
+     for(const n of r.addedNodes)if(carriesView(n))return view();
+     for(const n of r.removedNodes)if(carriesView(n))return view();
+    }
+   }
   }
   const guard=new MutationObserver(redrawGuard);
   guard.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:[
    'data-app-shell-active-page','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id',
    'data-app-action-sidebar-thread-host-id','data-response-update-thread','data-response-update-turn','data-response-update-host','data-final-response','data-talvt-turn-state',
-   'data-map-composer-conversation','data-above-composer-conversation-id','hidden','inert','aria-hidden']});
-  function moved(){epoch++;meter.clear();sharedLine=null;whispers.clear()}
+   'data-map-composer-conversation','data-above-composer-conversation-id',...mask]});
+  function moved(e){
+   epoch++;meter.clear();sharedLine=null;whispers.clear();
+   if(e.type==='visibilitychange'&&!document.hidden)view();
+  }
   window.navigation?.addEventListener('currententrychange',moved);
   document.addEventListener('visibilitychange',moved);
   closePrivateOutput=()=>{closed=true;cancel();guard.disconnect();window.navigation?.removeEventListener('currententrychange',moved);document.removeEventListener('visibilitychange',moved)};

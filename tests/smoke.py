@@ -464,6 +464,42 @@ window.cancelAnimationFrame=clearTimeout;
  sunroom.fonts({miniDragon:true},false,24,null);await sleep(80);
  const mini=document.querySelector('[data-sun-mini-girl]');
  mini.style.transition='none';
+ // A virtual desktop switch can remount the meter after the fixed pet has
+ // measured the composer. The margin shifts the footer without resizing it.
+ {
+  const outer=composerBox.closest('[data-thread-scroll-footer]'),wrap=composerBox.parentElement;
+  const restore=[outer,wrap,composerBox].map(n=>n.style.cssText);
+  outer.style.cssText='position:fixed;bottom:16px;left:250px;width:640px;anchor-scope:--thread-composer';
+  wrap.style.cssText='display:flex;flex-direction:column;--thread-composer-anchor:--thread-composer';
+  composerBox.style.cssText='height:110px;width:600px;margin:0';
+  const css=document.createElement('style');
+  css.textContent='[data-thread-composer-backdrop] footer {anchor-name:var(--thread-composer-anchor)}';
+  document.head.prepend(css);
+  const gap=()=>mini.getBoundingClientRect().bottom-composerBox.getBoundingClientRect().top;
+  const assertSeat=phase=>{
+   if(!mini.isConnected||Math.abs(gap()-5)>1)throw Error('stale pet after '+phase+' gap '+gap());
+  };
+  await sleep(100);assertSeat('footer mount');
+  if(getComputedStyle(composerBox).backdropFilter!=='none')throw Error('composer resamples scrolling background');
+  for(let pass=0;pass<2;pass++){
+   Object.defineProperty(document,'hidden',{configurable:true,value:true});
+   window.dispatchEvent(new Event('blur'));document.dispatchEvent(new Event('visibilitychange'));port.view();
+   if(mini.isConnected||meter())throw Error('stale pet or meter on hidden desktop');
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));
+   await sleep(80);const active=port.view();
+   if(!port.context('b',active.epoch,[3,10]))throw Error('desktop usage binding');
+   await sleep(100);assertSeat('desktop return');
+  }
+  if(CSS.supports('top:anchor(--seat top)')){
+   if(!getComputedStyle(composerBox).anchorName.includes('--thread-composer'))throw Error('native composer anchor replaced');
+   css.sheet.insertRule('[data-thread-scroll-footer]{bottom:52px!important}',1);
+   await sleep(75);assertSeat('position-only shift');
+  }
+  css.remove();
+  [outer,wrap,composerBox].forEach((n,i)=>n.style.cssText=restore[i]);
+  await sleep(100);assertSeat('footer restore');
+ }
  const boxRect=composerBox.getBoundingClientRect(),spriteWidth=mini.getBoundingClientRect().width;
  const start=boxRect.left+3,travel=boxRect.width-spriteWidth-6;
  const step=()=>new Promise(requestAnimationFrame);
@@ -800,8 +836,22 @@ window.cancelAnimationFrame=clearTimeout;
  const stream=document.createElement('span');reply.append(stream);await Promise.resolve();
  scans=0;
  for(let i=0;i<100;i++){stream.textContent=String(i);await Promise.resolve()}
- document.querySelectorAll=qsa;stream.remove();
  if(scans!==0)throw Error('text-only updates rescanned all pages '+scans);
+ for(let i=0;i<12;i++){
+  stream.innerHTML='<div class="katex"><span aria-hidden="true">x</span></div><pre><code><span>abc</span></code></pre>'+
+   '<figure><picture><img alt="" width="32" height="18"></picture><svg role="img"><rect width="8" height="8"></rect></svg></figure>';
+  stream.querySelector('img').setAttribute('aria-hidden',String(i%2===0));
+  await Promise.resolve();
+ }
+ if(scans!==0)throw Error('rendered content rescanned all pages '+scans);
+ // A nested ownership change still has to invalidate the current meter immediately.
+ const conflict=document.createElement('div');
+ conflict.innerHTML='<div data-response-update-thread="c" data-response-update-host="local" data-response-update-turn="c1">other</div>';
+ stream.append(conflict);await Promise.resolve();
+ if(!scans||meter())throw Error('missed nested thread conflict');
+ conflict.remove();await Promise.resolve();
+ if(!meter())throw Error('missed thread recovery');
+ document.querySelectorAll=qsa;stream.remove();
  // A tight, non-scrolling navigation footer must not lose its native action.
  const prevStyle=sidebar.style.cssText;
  const lead=document.createElement('div');
@@ -1049,7 +1099,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: desktop recovery, streaming SVG/image updates, visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):
