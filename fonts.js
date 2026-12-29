@@ -225,7 +225,7 @@
    (k==='code'?',Consolas,"Microsoft YaHei","Segoe UI Symbol","Segoe UI Emoji",monospace':',"Segoe UI","Microsoft YaHei","Segoe UI Symbol","Segoe UI Emoji",sans-serif') : '';
  }
  const chat='[data-sun-room] :is([data-message-author-role="assistant"],[data-message-author-role="user"],[data-user-message-bubble],[data-markdown-text-style="assistant-message"],[data-turn-key] .markdown,.markdown)';
- const protectedArea=':is([data-sun-native-region],.monaco-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[class*="diff-view" i],[class*="code-editor" i])';
+ const protectedArea=':is([data-sun-native-region],.monaco-editor,.monaco-diff-editor,.cm-editor,.xterm,[data-terminal],[data-diff-view],[data-diff],[data-code-editor],.diff-view,.code-editor)';
  const exclude=':not('+protectedArea+','+protectedArea+' *)';
  const prose=chat+', '+chat+' :is(p,li,blockquote,td,th,[class*="bubble" i],.whitespace-pre-wrap,.font-content):not(pre *,code *,button *,pre,code), [data-sun-composer] :is([contenteditable=true],textarea,[contenteditable=true] p)';
  const code=chat+' :is(pre,code,pre .font-mono,code .font-mono,[data-code-block-source],[data-code-block-source] .font-mono,[class*="InlineCode-"]):not(button *,[data-code-block-preview] *,[data-markdown-file-preview] *,[contenteditable=true] *)'+exclude;

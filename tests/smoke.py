@@ -67,6 +67,15 @@ article{padding:32px}footer{height:100px;width:82%;margin:90px auto}button{min-w
 // Headless DOM dumping advances virtual timers while display frames can be suspended.
 window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16);
 window.cancelAnimationFrame=clearTimeout;
+// Virtual timers can finish before a single ResizeObserver delivery.
+// Supply the real content box for the zero-padding formula fixture only.
+window.ResizeObserver=class extends ResizeObserver{
+ constructor(callback){super(callback);this.deliver=callback}
+ observe(target,options){
+  if(!target.hasAttribute('data-test-math'))return super.observe(target,options);
+  this.deliver([{target,contentRect:{width:target.clientWidth,height:target.clientHeight}}]);
+ }
+};
 (async()=>{
  const result=document.querySelector('#result');
  const english=location.hash.startsWith('#en');
@@ -650,6 +659,21 @@ window.cancelAnimationFrame=clearTimeout;
   await sleep(240);
   if(!reads||full)throw Error('repeat did not settle locally '+full+'/'+reads);
   checkPosition(start);
+  reads=0;
+  inputBox.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+  for(let i=0;i<6;i++){
+   inputBox.dispatchEvent(new InputEvent('input',{inputType:'insertCompositionText',isComposing:true,bubbles:true}));
+   document.dispatchEvent(new Event('selectionchange'));
+   await sleep(18);
+  }
+  if(reads||full)throw Error('measured provisional composition');
+  inputBox.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+  await sleep(220);
+  if(!reads||full)throw Error('composition did not settle');
+  button.setAttribute('aria-label','stop');await sleep(60);
+  if(full||!sunroom.state(false).busy||!composerBox.hasAttribute('data-sun-composer-busy'))throw Error('send transition');
+  button.setAttribute('aria-label','发送');await sleep(60);
+  if(full||sunroom.state(false).busy||composerBox.hasAttribute('data-sun-composer-busy'))throw Error('stop transition');
   // A visualization can acquire its markers after insertion and become
   // nested. Both directions must update pet clearance without a page scan.
   const frame=document.createElement('div'),inner=document.createElement('div');
@@ -712,6 +736,10 @@ window.cancelAnimationFrame=clearTimeout;
   if(getComputedStyle(composerBox).transitionProperty.includes('border-color'))throw Error('native border flashes on mount');
   const margin=getComputedStyle(composerBox).marginBlockEnd;
   inputBox.contentEditable='false';await sleep(50);checkPaint();
+  // The same footer can remain read-only beyond both the swap paint
+  // timeout and the unsupported-layout notice delay.
+  await sleep(1900);checkPaint();
+  if(document.querySelector('[data-sun-compat-notice]'))throw Error('compatibility notice during send');
   if(getComputedStyle(composerBox).marginBlockEnd!==margin)throw Error('composer jumped during send');
   inputBox.contentEditable='true';await sleep(55);
   if(!sunroom.state().editorReady)throw Error('editor not restored');
@@ -723,8 +751,9 @@ window.cancelAnimationFrame=clearTimeout;
   temporary.dataset.composerSurfaceVariant='default';
   composerBox.replaceWith(temporary);
   if(getComputedStyle(temporary).backgroundImage==='none')throw Error('new native surface visible before animation frame');
-  await sleep(55);
-  if(getComputedStyle(temporary).backgroundImage==='none'||sunroom.state().editorReady)throw Error('replacement flash');
+  await sleep(650);
+  if(getComputedStyle(temporary).backgroundImage==='none'||getComputedStyle(temporary).marginBlockEnd!==margin||
+     sunroom.state().editorReady||port.view().context)throw Error('replacement flash');
   temporary.replaceWith(composerBox);await sleep(95);
   if(!sunroom.state().editorReady||!meter())throw Error('new composer did not resume');
  }
@@ -837,6 +866,25 @@ window.cancelAnimationFrame=clearTimeout;
   range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
   if(selection.toString()!==code.textContent||pre.scrollLeft!==57)throw Error('code selection or horizontal scroll');
   selection.removeAllRanges();long.remove();
+  const math=document.createElement('div');math.dataset.mathDisplay='true';
+  math.dataset.testMath='';
+  math.innerHTML='<span class="katex-display" style="display:block;overflow:auto hidden;width:175px">'+
+   '<span class="katex" style="display:block;height:42px;width:650px">x + y</span></span>';
+  const formula=math.firstChild;
+  article.append(math);
+  const originalHeight=math.offsetHeight;
+  await sleep(220);
+  const fs=getComputedStyle(math);
+  if(fs.contentVisibility!=='auto'||math.offsetHeight!==originalHeight||
+     fs.containIntrinsicBlockSize!=='auto '+originalHeight+'px')throw Error('unmeasured display math');
+  formula.scrollLeft=66;range.selectNodeContents(formula);selection.addRange(range);
+  if(formula.scrollLeft!==66||selection.toString()!=='x + y')throw Error('math scroll or selection');
+  selection.removeAllRanges();
+  math.remove();await Promise.resolve();
+  if(math.hasAttribute('data-sun-math-height'))throw Error('detached math still sized');
+  math.dataset.codeBlockPreview='';article.append(math);await sleep(100);
+  if(getComputedStyle(math).contentVisibility!=='visible')throw Error('math escaped into preview');
+  math.remove();
   block.dataset.sourceVisible='false';source.hidden=true;
   if(!fill(block).includes('237, 234, 227'))throw Error('covered live preview');
   source.hidden=false;block.dataset.sourceVisible='true';
@@ -1027,7 +1075,10 @@ window.cancelAnimationFrame=clearTimeout;
   return qsa.call(this,sel);
  };
  const stream=document.createElement('span');reply.append(stream);await Promise.resolve();
+ port.view();await Promise.resolve();
  scans=0;
+ for(let i=0;i<8;i++)port.view();
+ if(scans)throw Error('stable window polled the entire transcript');
  for(let i=0;i<100;i++){stream.textContent=String(i);await Promise.resolve()}
  if(scans!==0)throw Error('text-only updates rescanned all pages '+scans);
  for(let i=0;i<12;i++){
@@ -1047,6 +1098,11 @@ window.cancelAnimationFrame=clearTimeout;
  if(!scans||meter())throw Error('missed nested thread conflict');
  conflict.remove();await Promise.resolve();
  if(!meter())throw Error('missed thread recovery');
+ // Synchronous reads before the mutation callback must see the new turn.
+ stream.append(conflict);
+ if(port.view().context||meter())throw Error('same-task conflict used old candidates');
+ conflict.remove();
+ if(!port.view().context||!meter())throw Error('same-task recovery');
  document.querySelectorAll=qsa;stream.remove();
  // A tight, non-scrolling navigation footer must not lose its native action.
  const prevStyle=sidebar.style.cssText;
@@ -1291,8 +1347,8 @@ window.cancelAnimationFrame=clearTimeout;
         output = subprocess.run([str(edge), '--headless=new', '--disable-gpu', '--no-first-run',
                                  *(['--force-prefers-reduced-motion'] if locale.endswith('reduced') else []),
                                  '--disable-background-networking', '--proxy-server=http://127.0.0.1:1',
-                                 '--user-data-dir='+str(root/'edge'), '--timeout=39000', '--virtual-time-budget=36000',
-                                 '--window-size=1270,820', '--dump-dom', page.as_uri()+'#'+locale], capture_output=True, timeout=44)
+                                 '--user-data-dir='+str(root/'edge'), '--timeout=48000', '--virtual-time-budget=45000',
+                                 '--window-size=1270,820', '--dump-dom', page.as_uri()+'#'+locale], capture_output=True, timeout=55)
         if output.returncode != 0 or b'<output id="result">passed</output>' not in output.stdout:
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)

@@ -365,6 +365,19 @@
   },
   use(nextHost,nextComposer,nextSidebar){
    if(nextHost===host&&nextComposer===composer&&nextSidebar===sidebarHost)return;
+   // Sending can replace just the footer. Keep unrelated transcript and
+   // sidebar glyphs (including the offscreen queue) exactly where they are.
+   if(host&&nextHost===host&&nextSidebar===sidebarHost){
+    const old=composer;
+    composer=nextComposer;
+    if(mode==='sunroom'&&!contrast.matches){
+     const items=new Set();
+     for(const el of shown.keys())if(old?.contains(el))remove(el);
+     collect(composer,items);
+     renderAll(items);
+    }
+    return;
+   }
    host=nextHost;composer=nextComposer;sidebarHost=nextSidebar;refresh();
   },
   setMode(next){if(next!==mode){mode=next;refresh()}},

@@ -207,7 +207,7 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
  @scope ([data-sun-room]) to (
   [data-sun-native-region],[data-app-shell-active-page=false],[data-app-shell-trailing-sidebar],
   [role=alert],[role=status],[role=dialog],dialog,[data-error],[data-terminal],.xterm,
-  [data-diff],[data-diff-view],[class*="diff-view" i],.monaco-editor,.cm-editor,[class*="code-editor" i],
+  [data-diff],[data-diff-view],[data-code-editor],.diff-view,.code-editor,.monaco-diff-editor,.monaco-editor,.cm-editor,
   [contenteditable=true],[contenteditable=plaintext-only],[data-composer-code-block],
   [data-markdown-file-preview],[data-code-block-preview],[data-plugin-impression-id],
   [data-mcp-app-scroll-host]:not(.thread-scroll-container)
@@ -215,7 +215,14 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
   /* Keep shifts above a dense code or math block from invalidating
      its entire paint order. Isolation preserves overflow and text selection. */
   :scope [data-code-block] > pre[data-code-block-source]:has(> code:only-child),
-  :scope .markdown > p:has(> .katex){isolation:isolate}
+  :scope .markdown > p:has(> .katex),
+  :scope [data-markdown-text-style=assistant-message] > p:has(> [data-math-display=false]){isolation:isolate}
+  /* Use the real block height on the first skip and the browser's last
+     rendered height after that. Never contain a paragraph or a table cell. */
+  :scope .thread-scroll-container [data-math-display=true][data-sun-math-height]:has(.katex-display){
+   contain-intrinsic-block-size:auto attr(data-sun-math-height px);
+   content-visibility:auto
+  }
   :scope :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],
    [data-turn-key] .markdown,[data-final-response] .markdown){
    /* Keep the rightmost tags explicit so streamed spans and SVG nodes
@@ -275,24 +282,25 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
      [class*="CodeSurface-"]:not(:has(> :is([data-code-block-source],[data-code-block-preview])))
    ),
    & [class*="CodeBlockPlaceholder-"],& .message-code-block,
-   & pre:not([data-code-block] *,[class*="CodeBlock-"] *,.message-code-block *){
+   & pre:not([data-code-block] *,[data-markdown-copy=code-block] *,.message-code-block *){
     color:var(--sun-ink);border-color:var(--sun-code-line);
     background:linear-gradient(138deg,var(--sun-code-top),var(--sun-code-bottom))!important;
     box-shadow:0 0 0 1px var(--sun-code-line),0 5px 16px -10px var(--sun-depth);
-    /* Sticky headers must remain opaque while lines move underneath. */
-    & > [data-markdown-copy=exclude]:not([class*="FloatingActionBar-"]),
-    & > [class*="StickyActionBar-"]:not([class*="FloatingActionBar-"]){
-     background:linear-gradient(112deg,var(--sun-glass-top),var(--sun-glass-bottom)),var(--sun-code-top)!important;
-     border-start-start-radius:inherit;border-start-end-radius:inherit;
-     color:var(--sun-accent);box-shadow:inset 0 -1px var(--sun-code-line)
-    }
    }
-   & pre:not([data-code-block] *,[class*="CodeBlock-"] *,.message-code-block *),& .message-code-block{border-radius:14px}
-   & pre:not([class],[data-code-block] *,[class*="CodeBlock-"] *,.message-code-block *){
+   /* Match the toolbar directly. Nesting it under the wildcard class
+      rules above makes every class change invalidate an entire transcript. */
+   & :is([data-code-block]:not([data-source-visible=false]),.message-code-block) >
+    :is([data-markdown-copy=exclude],[class*="StickyActionBar-"]):not([class*="FloatingActionBar-"]){
+    background:linear-gradient(112deg,var(--sun-glass-top),var(--sun-glass-bottom)),var(--sun-code-top)!important;
+    border-start-start-radius:inherit;border-start-end-radius:inherit;
+    color:var(--sun-accent);box-shadow:inset 0 -1px var(--sun-code-line)
+   }
+   & pre:not([data-code-block] *,[data-markdown-copy=code-block] *,.message-code-block *),& .message-code-block{border-radius:14px}
+   & pre:not([class],[data-code-block] *,[data-markdown-copy=code-block] *,.message-code-block *){
     box-sizing:border-box;padding:12px 15px;max-width:100%;overflow-x:auto
    }
-   & code:not(pre,pre *,button *,[data-code-block] *,.message-code-block *,[class*="CodeBlock-"] *),
-   & [class*="InlineCode-"]:not(pre,pre *,button *,[data-code-block] *,.message-code-block *,[class*="CodeBlock-"] *){
+   & code:not(pre,pre *,button *,[data-code-block] *,.message-code-block *,[data-markdown-copy=code-block] *),
+   & [class*="InlineCode-"]:not(pre,pre *,button *,[data-code-block] *,.message-code-block *,[data-markdown-copy=code-block] *){
     color:var(--sun-accent);background:var(--sun-code-bottom)!important;
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sun-code-line) 68%,transparent);
     border-radius:5px;box-decoration-break:clone;

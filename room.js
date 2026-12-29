@@ -172,20 +172,22 @@
   engaged=true;
   if(!busy){companion.input(elapsed,ime);react(2400)}
  }
- function startComposition(){if(!whispers.retained())whispers.clear();composing=true;sense(true)}
- function endComposition(){composing=false;sense(false)}
+ function startComposition(){
+  if(!whispers.retained())whispers.clear();
+  composing=true;pauseMotion(true);sense(true)
+ }
+ function endComposition(){composing=false;pauseMotion(true);sense(false)}
  function input(event){
   yieldScenery();
   if(!whispers.retained())whispers.clear();
   const now=performance.now(),deleting=event.inputType?.startsWith('delete');
   const rapid=event.inputType&&now-lastInput<75;
   lastInput=now;
-  if((deleting||rapid)&&!composing&&!event.isComposing){
+  if(deleting||rapid||composing||event.isComposing){
    if(glow)clearGlow();
    pauseMotion(true);return
   }
   trackCaret();
-  if(composing||event.isComposing){sense(true);return}
   sense(false);
   if(!main||!valid||!focused||!inputFeedback||busy||motion.matches||now-lastGlow<170)return;
   clearGlow();lastGlow=now;
@@ -321,7 +323,7 @@
   if(!pauseTimer&&miniOn&&miniMode==='follow'&&!pet.sleeping()&&compose?.contains(e.target)){pointerX=e.clientX;queueMini()}
  }
  function trackCaret(){
-  if(!miniOn||miniMode!=='follow'||deferredCaret||!editor?.contains(document.activeElement))return;
+  if(!miniOn||miniMode!=='follow'||composing||deferredCaret||!editor?.contains(document.activeElement))return;
   if(pauseTimer){deferredCaret=true;pointerX=null;return}
   pointerX=null;queueMini()
  }
@@ -391,6 +393,47 @@
  let layoutKey='';
  const size=new ResizeObserver(()=>{layout();queueMiniLayout()});
  const composerSize=new ResizeObserver(queueMiniLayout);
+ // Measure the display block outside its native horizontal scroller, so a
+ // wide equation keeps its scrollbar height. Let Chromium remember later
+ // sizes without measuring formulas on scroll or input.
+ const mathHeight='data-sun-math-height';
+ const displayMath='[data-math-display=true]';
+ let mathHost=null;
+ const measureMath=new ResizeObserver(entries=>{
+  for(const {target,contentRect} of entries){
+   if(!mathHost?.contains(target)||!contentRect.height||!contentRect.width)continue;
+   measureMath.unobserve(target);
+   target.setAttribute(mathHeight,String(contentRect.height));
+  }
+ });
+ function visitMath(node,add){
+  if(node.nodeType!==1)return;
+  function visit(block){
+   if(!add){
+    measureMath.unobserve(block);
+    block.removeAttribute(mathHeight);
+   }else if(!block.closest(protectedArea+','+editorSelector+',pre,td,th,[data-markdown-file-preview],[data-code-block-preview]')){
+    measureMath.observe(block);
+   }
+  }
+  if(node.matches(displayMath))visit(node);
+  if(node.childElementCount)for(const block of node.querySelectorAll(displayMath))visit(block);
+ }
+ const mathChanges=new MutationObserver(records=>{
+  for(const r of records){
+   for(const node of r.removedNodes)visitMath(node,false);
+   for(const node of r.addedNodes)visitMath(node,true);
+  }
+ });
+ function watchMath(thread){
+  if(thread===mathHost)return;
+  mathChanges.disconnect();measureMath.disconnect();
+  if(mathHost)visitMath(mathHost,false);
+  mathHost=thread;
+  if(!thread||!CSS.supports('contain-intrinsic-block-size:auto attr(data-sun-math-height px)'))return;
+  visitMath(thread,true);
+  mathChanges.observe(thread,{subtree:true,childList:true});
+ }
  function layout(){
   const backing=stage.parentElement;
   if(!main||!backing)return;
@@ -463,13 +506,37 @@
  // Sending can make the editor inert, remove it, or briefly mount two.
  // Keep only the last known surface paint and spacer through one transition.
  // This never supplies an editor, a thread ID or controls to the action logic.
- let paintBox=null,paintTimer=0,paintSpace=false;
- function paintDuringSwap(host,box){
+ const backdrop='[data-thread-composer-backdrop],[data-chatgpt-composer],[data-composer-placement=home]';
+ let paintBox=null,paintTimer=0,paintSpace=false,swapping=false;
+ function recognizableSwap(host,surfaces){
+  if(!paintBox||host!==main||!host)return null;
+  const shells=surfaces.filter(el=>host.contains(el)&&el.closest(backdrop)&&
+    !el.closest(protectedArea+',.messaging-root,[hidden],[data-message-author-role],[data-turn-key],[data-app-shell-active-page=false]'));
+  const inner=shells.filter(el=>!shells.some(n=>n!==el&&el.contains(n)));
+  if(inner.length!==1)return null;
+  const frame=inner[0];
+  // Only the known footer, or its replacement with a native body slot.
+  // Multiple editors and unknown layouts keep the normal fallback notice.
+  if(frame!==paintBox&&!frame.matches('[data-composer-surface-variant]')&&!frame.querySelector('[data-composer-body]'))return null;
+  if(frame.querySelectorAll(editorSelector).length>1)return null;
+  return frame;
+ }
+ function paintDuringSwap(host,box,surfaces){
+  const replacement=!box&&recognizableSwap(host,surfaces);
+  swapping=!!replacement;
   if(box||!host||host!==main){
    clearTimeout(paintTimer);paintTimer=0;
    paintBox=box;paintSpace=false;
+  }else if(replacement){
+   // The client may leave a read-only shell mounted while sending. Keep
+   // paint independent of that delay and of the previous editor lifetime.
+   clearTimeout(paintTimer);paintTimer=0;
+   // The identity guard can already have removed the old meter before
+   // this animation frame, especially when the entire shell was detached.
+   paintSpace||=contextLayout||!!paintBox.querySelector(':scope > [data-sun-context]');
+   paintBox=replacement;
   }else if(paintBox&&!paintTimer){
-   paintSpace=!!paintBox.querySelector(':scope > [data-sun-context]');
+   paintSpace||=contextLayout||!!paintBox.querySelector(':scope > [data-sun-context]');
    paintTimer=setTimeout(()=>{paintBox=null;paintTimer=0;scheduleSync()},500);
   }
   if(!paintBox)return;
@@ -507,10 +574,31 @@
  }
  function syncControls(){
   const live=readControls(compose);
-  // Recheck chat and signal ownership on real state changes.
-  if(live.active!==busy||stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))return false;
-  paintControls(live);
+  if(stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))return false;
+  // The local geometry pass already checked the editor and alternatives.
+  // Still revalidate chat identity on a send/stop transition.
+  if(live.active!==busy)updateSignal(live,false,false,marks);
+  else paintControls(live);
   return true;
+ }
+ function updateSignal(controls,layoutChanged,contextChanged,paint){
+  const {stops,active}=controls;
+  paintControls(controls);
+  if(active){mark(compose,'data-sun-composer-busy','',paint);clearGlow();engaged=true}
+  else if(paint===marks){
+   compose.removeAttribute('data-sun-composer-busy');
+   marks.get(compose)?.delete('data-sun-composer-busy');
+  }
+  if(active&&!busy&&!whispers.retained())whispers.clear();
+  const changed=busy!==active;busy=active;
+  if(changed||layoutChanged||contextChanged)refreshChatView();
+  if(contextLayout&&(layoutChanged||contextChanged))meter.queue();
+  // Stop disappearing is not proof of success. Never infer a celebration.
+  if(!valid||!focused||motion.matches||document.hidden||!interaction||stale||(stops.length&&!active))companion.reset(elapsed);
+  companion.signal(elapsed,busy);
+  whispers.refresh();
+  if(options.sample&&!greeted)greet();
+  if(changed){dirty=true;react(1050)}
  }
  function sync(){
   if(document.hidden)return;
@@ -524,6 +612,7 @@
   if(host&&(!shown(host)||host.clientHeight<280))host=null;
   // Keep the artwork mounted while the native composer is being replaced.
   const thread=contrast.matches?null:[...document.querySelectorAll(threadScroll)].find(n=>shown(n)&&inView(n)&&!n.closest('.messaging-root'));
+  watchMath(thread||null);
   if(!box&&!thread&&!contrast.matches&&paintBox&&main?.contains(paintBox)&&shown(main)&&inView(main))host=main;
   if(!box&&thread){
    const pane=thread.closest('main,[role=main]')||thread.closest('[data-app-shell-main-content-layout]');
@@ -552,7 +641,7 @@
   if(!unique)box=null;
   // An inactive sibling can become visible without being remounted.
   alternatives=box?surfaces.filter(el=>!el.contains(box)&&el.querySelector(editorSelector)):[];
-  paintDuringSwap(host,box);
+  paintDuringSwap(host,box,surfaces);
   const sides=host?[...new Set(sidebarSelectors.flatMap(s=>[...document.querySelectorAll(s)]))].filter(visibleSidebarNode):[];
   const outerSides=sides.filter(side=>!sides.some(other=>other!==side&&other.contains(side)));
   const side=outerSides.length===1?outerSides[0]:null;
@@ -564,9 +653,9 @@
    for(const hint of sideHints)mark(hint.closest('aside,[role=navigation],nav')||hint,'data-sun-native-region');
   }
   const inputHints=surface+',[data-composer-body],[data-thread-composer-backdrop],'+editorSelector;
-  const uncertainInputs=!unique&&thread&&host?.contains(thread)?[...host.querySelectorAll(inputHints)]
+  const uncertainInputs=!unique&&!swapping&&thread&&host?.contains(thread)?[...host.querySelectorAll(inputHints)]
    .filter(n=>shown(n)&&inView(n)&&!n.closest('search,[role=search]')&&!n.matches('[type=search],[role=searchbox]')):[];
-  const composerMismatch=!unique&&(candidates.length>0||uncertainInputs.length>0);
+  const composerMismatch=!unique&&!swapping&&(candidates.length>0||uncertainInputs.length>0);
   if(composerMismatch){
    for(const node of [...candidates,...uncertainInputs])mark(node,'data-sun-native-region');
   }
@@ -682,20 +771,7 @@
   const bounds=pic.getBoundingClientRect();
   dustMargin=column&&bounds.width?Math.min(125,Math.max(0,(column.getBoundingClientRect().left-bounds.left-18)*1122/bounds.width)):0;
   if(stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))stale=null;
-  const controls=readControls(box);
-  const {stops,active}=controls;
-  paintControls(controls);
-  if(active){mark(box,'data-sun-composer-busy');clearGlow();engaged=true}
-  if(active&&!busy&&!whispers.retained())whispers.clear();
-  const changed=busy!==active;busy=active;
-  if(changed||layoutChanged||contextChanged)refreshChatView();
-  if(contextLayout&&(layoutChanged||contextChanged))meter.queue();
-  // Stop disappearing is not proof of success. Never infer a celebration.
-  if(!valid||!focused||motion.matches||document.hidden||!interaction||stale||(stops.length&&!active))companion.reset(elapsed);
-  companion.signal(elapsed,busy);
-  whispers.refresh();
-  if(options.sample&&!greeted)greet();
-  if(changed){dirty=true;react(1050)}
+  updateSignal(readControls(box),layoutChanged,contextChanged,next);
   finish();
   layout();
   wakeDraw();
@@ -725,7 +801,7 @@
   const signalMoves=anchoredArt&&!still&&interaction&&characterMotion;
   // A guest may be painting continuously without mutating the host DOM.
   // Keep the scene still while it is nearby, or while a reply is running.
-  const ambient=!pauseTimer&&focused&&!busy&&!nearbyCards.size&&t<sceneryUntil&&(animate||breeze);
+  const ambient=!pauseTimer&&!swapping&&focused&&!busy&&!nearbyCards.size&&t<sceneryUntil&&(animate||breeze);
   const hold=!ambient||t<yieldUntil;
   const dt=previous===null||still?0:Math.max(0,Math.min(120,t-previous));
   elapsed+=dt;
@@ -871,7 +947,7 @@
      continue
     }
     if(r.attributeName==='class'&&target.closest('[data-message-author-role],pre,code')&&!target.matches(surface))continue;
-    if(target===main||target===compose||target===editor||target.contains(compose)||
+    if(target===main||target===compose||target===editor||target.contains(compose)||swapping&&target.contains(paintBox)||
        target.matches(regions+',aside,[data-sun-sidebar],[data-sun-native-region]')||target===root||
        compose?.contains(target)&&!editor?.contains(target)||
        r.attributeName==='aria-current'||r.attributeName==='aria-modal'||r.attributeName==='data-app-action-sidebar-thread-active'){
@@ -950,7 +1026,7 @@
   ...(options.sample?{mode:view?.mode,alpha:view?.alpha,following:!!watching,interaction,followPointer}:{}),painted:!!clock,active:!!main,busy,composer:!!compose,css:!!style.sheet,characterMotion,characterReady:!!actor,environmentMotion,windStrength,environmentReady:!!wind,...fonts.state()}),
  fonts(...args){fonts.receive(...args);return this.state()},stop(){
   closePrivateOutput?.();meter.clear();whispers.clear();fonts.stop();icons.stop();actor=null;wind=null;
-  watchStyles.disconnect();observer.disconnect();watch(null);bind(null);
+  watchStyles.disconnect();observer.disconnect();watchMath(null);watch(null);bind(null);
   window.removeEventListener('blur',resume);window.removeEventListener('focus',resume);
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
@@ -964,6 +1040,16 @@
   // Rendered chat attributes can veto delivery. They cannot authorize a sender.
   let binding=null,closed=false,epoch=0,viewKey='',lastPage=null;
   const activePage='[data-app-shell-active-page=true]',activeRow='[data-app-action-sidebar-thread-active=true]';
+  // A launcher poll visits every window. Reuse only the lists of candidate
+  // elements, never their visibility, IDs, epoch, or delivery decision.
+  const candidates=new Map();
+  function nodes(scope,selector){
+   const saved=candidates.get(selector);
+   if(saved?.scope===scope&&scope.isConnected&&!closed)return saved.nodes;
+   const nodes=scope.querySelectorAll(selector);
+   if(!closed&&scope.isConnected)candidates.set(selector,{scope,nodes});
+   return nodes;
+  }
   function visibleMark(node){return !node.closest(layoutHidden)&&node.getClientRects().length>0}
   function available(page,last){
    return !!page&&!document.hidden&&!page.closest(unavailable)&&
@@ -1018,7 +1104,7 @@
     selected=id.slice(6);
    }
    let body='';
-   for(const mark of pane.querySelectorAll('[data-response-update-thread],[data-response-update-turn]')){
+   for(const mark of nodes(pane,'[data-response-update-thread],[data-response-update-turn]')){
     if(!visibleMark(mark))continue;
     const id=mark.dataset.responseUpdateThread;
     if(!id||mark.dataset.responseUpdateHost!=='local'||body&&id!==body)return '';
@@ -1053,8 +1139,11 @@
    return selected;
   }
   function view(){
-   const pages=[...document.querySelectorAll(activePage)].filter(n=>!n.closest(layoutHidden));
-   const rows=[...document.querySelectorAll(activeRow)].filter(n=>!n.closest(layoutHidden));
+   // A synchronous context / delivery check can precede the mutation
+   // callback in this very task. Drain pending records before any lookup.
+   if(guard.takeRecords().length)candidates.clear();
+   const pages=[...nodes(document,activePage)].filter(n=>!n.closest(layoutHidden));
+   const rows=[...nodes(document,activeRow)].filter(n=>!n.closest(layoutHidden));
    const composerPage=compose?.closest('[data-app-shell-active-page]');
    const attached=compose?.closest('[data-map-composer-conversation]');
    const owner=ownerId(attached?.dataset.mapComposerConversation);
@@ -1064,7 +1153,7 @@
    const pane=scoped&&(composerPage||main);
    const sibling=scoped&&!composerPage&&pages.length===1&&main.contains(pages[0]);
    const page=ordinary||sibling?pages[0]:pane&&(!pages.length||pages.includes(composerPage))?pane:null;
-   const marks=page?page.querySelectorAll('[data-response-update-turn]'):[];
+   const marks=page?nodes(page,'[data-response-update-turn]'):[];
    const last=lastVisibleMark(marks),mark=last?.dataset;
    const selected=localRow(rows);
    const body=mark?.responseUpdateThread||'';
@@ -1161,28 +1250,32 @@
    return n.nodeType===Node.ELEMENT_NODE&&(n===editor||n.contains(compose)||n.contains(editor)||
     n.matches(ownership)||n.childElementCount>0&&n.querySelector(ownership));
   }
-  function redrawGuard(records){
+  function viewChanged(records){
    for(const r of records){
     if(r.type==='attributes'){
-     if(!mask.includes(r.attributeName)||carriesView(r.target))return view();
+     if(!mask.includes(r.attributeName)||carriesView(r.target))return true;
     }else{
-     for(const n of r.addedNodes)if(carriesView(n))return view();
-     for(const n of r.removedNodes)if(carriesView(n))return view();
+     for(const n of r.addedNodes)if(carriesView(n))return true;
+     for(const n of r.removedNodes)if(carriesView(n))return true;
     }
    }
+   return false;
   }
-  const guard=new MutationObserver(redrawGuard);
-  guard.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:[
+  const guard=new MutationObserver(records=>{
+   if(viewChanged(records)){candidates.clear();view()}
+  });
+  guard.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:[
    'data-app-shell-active-page','data-app-action-sidebar-thread-active','data-app-action-sidebar-thread-id',
    'data-app-action-sidebar-thread-host-id','data-response-update-thread','data-response-update-turn','data-response-update-host','data-final-response','data-talvt-turn-state',
    'data-map-composer-conversation','data-above-composer-conversation-id',...mask]});
   function moved(e){
+   candidates.clear();
    epoch++;meter.clear();sharedLine=null;whispers.clear();
    if(e.type==='visibilitychange'&&!document.hidden)view();
   }
   window.navigation?.addEventListener('currententrychange',moved);
   document.addEventListener('visibilitychange',moved);
-  closePrivateOutput=()=>{closed=true;cancel();guard.disconnect();window.navigation?.removeEventListener('currententrychange',moved);document.removeEventListener('visibilitychange',moved)};
+  closePrivateOutput=()=>{closed=true;cancel();guard.disconnect();candidates.clear();window.navigation?.removeEventListener('currententrychange',moved);document.removeEventListener('visibilitychange',moved)};
   return Object.freeze({view,connectionRequest:fonts.connectionRequest,connectionReply:fonts.connectionReply,context(chat,expected,usage){
    if(closed)return false;
    const v=view();
