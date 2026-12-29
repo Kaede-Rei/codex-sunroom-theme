@@ -129,6 +129,39 @@ window.cancelAnimationFrame=clearTimeout;
   if(frames||patches)throw Error('background paint loop');
   window.dispatchEvent(new Event('focus'));await pause(650);
   if(!patches)throw Error('lost scene on resume');
+  // A retained cloud should sit out the scroll burst and do one
+  // collision pass after it. Navigation must still clear it immediately.
+  const thread=main.querySelector('.thread-scroll-container'),reply=thread.querySelector('article');
+  const id='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  main.dataset.appShellActivePage='true';
+  Object.assign(reply.dataset,{responseUpdateThread:id,responseUpdateTurn:'t',responseUpdateHost:'local',finalResponse:''});
+  sunroom.fonts({backgroundLevel:'soft',whisperMode:'natural',whisperClosing:true},false,2,null);
+  await pause(220);
+  const current=port.view(),line={phase:'closing',text:'一起出发'};
+  if(!port.policy(id,false,1)||!port.retain(id,current.epoch,'cloud',line))throw Error('retained cloud fixture');
+  await pause(900);
+  const cloud=document.querySelector('[data-sun-whisper]');
+  if(!cloud||!port.view().hasRetained)throw Error('missing retained cloud');
+  const queryAll=main.querySelectorAll;
+  let scans=0;
+  main.querySelectorAll=function(selector){
+   if(selector.includes('[data-whisper-avoid]'))scans++;
+   return queryAll.call(this,selector);
+  };
+  patches=0;
+  for(let i=0;i<12;i++){
+   thread.dispatchEvent(new Event('scroll'));
+   await pause(22);
+   if(scans||patches||getComputedStyle(cloud).visibility!=='hidden')throw Error('work during continuous scroll');
+  }
+  await pause(200);
+  if(scans!==1||!cloud.isConnected||getComputedStyle(cloud).visibility!=='visible')throw Error('cloud did not settle once');
+  thread.dispatchEvent(new Event('scroll'));
+  reply.dataset.responseUpdateThread='bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  if(port.view().hasRetained||cloud.isConnected)throw Error('old cloud retained during scroll');
+  await pause(200);
+  if(scans!==1||document.querySelector('[data-sun-whisper]'))throw Error('stale cloud returned');
+  delete main.querySelectorAll;
   sunroom.stop();frames=0;await pause(250);
   if(frames)throw Error('scene timer survived stop');
   result.textContent='passed';return;
@@ -572,6 +605,48 @@ window.cancelAnimationFrame=clearTimeout;
  document.getSelection().collapse(inputBox.firstChild,inputBox.firstChild.length);
  inputBox.dispatchEvent(new Event('input',{bubbles:true}));await step();
  if(miniLeft()<=start)throw Error('mini did not follow the typing caret');
+ {
+  // Keep repeat input off the full discovery path, even when the host
+  // moves its footer and changes button classes/labels on every key.
+  await sleep(210);
+  const actions=composerBox.querySelector('[data-composer-trailing-controls]');
+  const button=actions.querySelector('button'),bar=composerBox.closest('[data-thread-scroll-footer]');
+  const queryAll=document.querySelectorAll,measure=Range.prototype.getClientRects;
+  let full=0,reads=0;
+  document.querySelectorAll=function(selector){
+   if(selector.includes('ComposerLayoutRoot'))full++;
+   return queryAll.call(this,selector);
+  };
+  Range.prototype.getClientRects=function(){reads++;return measure.call(this)};
+  document.getSelection().collapse(inputBox.firstChild,0);
+  for(let i=0;i<12;i++){
+   inputBox.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',repeat:i>0,bubbles:true}));
+   inputBox.style.setProperty('--draft-rev',String(i));
+   bar.style.setProperty('--offset',String(i));
+   actions.classList.toggle('editing');
+   button.setAttribute('aria-label',i%2?'发送':'发送消息');
+   inputBox.dispatchEvent(new InputEvent('input',{inputType:'deleteContentForward',bubbles:true}));
+   document.dispatchEvent(new Event('selectionchange'));
+   await sleep(22);
+   if(full||reads||composerBox.querySelector('[data-sun-input-glow]'))throw Error('extra work on repeat '+full+'/'+reads);
+  }
+  await sleep(240);
+  if(!reads||full!==1)throw Error('repeat did not settle '+full+'/'+reads);
+  checkPosition(start);
+  delete document.querySelectorAll;Range.prototype.getClientRects=measure;
+  inputBox.style.removeProperty('--draft-rev');bar.style.removeProperty('--offset');
+  button.setAttribute('aria-label','stop');await sleep(55);
+  if(!sunroom.state(false).busy)throw Error('deferred stop detection');
+  button.disabled=true;await sleep(55);
+  if(sunroom.state(false).busy)throw Error('deferred disabled stop');
+  button.disabled=false;button.setAttribute('aria-label','发送');await sleep(55);
+  const duplicate=inputBox.cloneNode(true);
+  duplicate.style.display='none';inputBox.after(duplicate);await sleep(50);
+  if(!sunroom.state(false).composerStyled)throw Error('hidden editor took ownership');
+  duplicate.style.display='';await sleep(55);
+  if(sunroom.state(false).composerStyled)throw Error('deferred ambiguous editor');
+  duplicate.remove();await sleep(55);
+ }
  let rev=2;
  for(const [mode,percent] of [['left',0],['center',50],['right',100],['manual',32]]){
   sunroom.fonts({miniDragonPosition:mode,miniDragonPercent:32},false,rev++,null);
@@ -1168,7 +1243,7 @@ window.cancelAnimationFrame=clearTimeout;
             import re
             match = re.search(rb'<output id="result">([^<]{0,180})', output.stdout)
             raise RuntimeError(f'Isolated {locale} renderer failed: {output.returncode}, {match.group(1) if match else None}')
-    print('PASS isolated Edge: idle and busy paint budgets, activity resume, desktop recovery, streaming SVG/image updates, visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
+    print('PASS isolated Edge: idle and busy paint budgets, repeated edits, retained cloud scrolling, activity resume, desktop recovery, streaming SVG/image updates, visualization and embed palettes, pet clearance, floating sidebars and hover previews, code surfaces, menu and settings palettes, stylesheet recovery, send transitions, rail and question clearance, project glyphs, meter fonts, desktop relay toggles, bilingual settings, context fields, Work whispers and vetoes, Dot, plugin cards, narrow home, resize gutters, Skydive footer clearance, five preview actions, reduced motion, menu and preview overlays, scoped native fallbacks and recovery.')
 
 
 def main(edge):

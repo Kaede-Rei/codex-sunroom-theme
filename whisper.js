@@ -2,8 +2,9 @@
  'use strict';
  let mode='off',working=false,closing=true,lease=null,node=null,entry=null,item=null,expiry=0,timer,fade,limit,manual=false,lastStyle='',lastSize='',count=0;
  const glyph={none:'',heart:'♡',star:'✧',smile:'◡̈'};
- let flight=null,shared=false,dismiss=null,animateArrival=true;
+ let flight=null,shared=false,dismiss=null,animateArrival=true,placementTimer=0;
  function hide(){
+  clearTimeout(placementTimer);placementTimer=0;
   if(!lease)stopWatch(false);
   flight?.cancel();flight=null;
   clearTimeout(timer);clearTimeout(fade);
@@ -11,7 +12,21 @@
   node?.remove();node=null;entry?.remove();entry=null;item=null;manual=false;lastStyle=lastSize='';
   window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',refresh);
  }
- function scroll(e){if(e.target===document||context().main?.contains(e.target)){if(dismiss)refresh();else hide()}}
+ // A retained cloud must not cover moving text. Defer the expensive
+ // collision pass until scrolling stops, keeping its identity and dismissal.
+ function scroll(e){
+  if(!node||e.target!==document&&!context().main?.contains(e.target))return;
+  if(!dismiss){hide();return}
+  if(manual)return;
+  if(!placementTimer)node.style.visibility='hidden';
+  clearTimeout(placementTimer);
+  placementTimer=setTimeout(()=>{
+   placementTimer=0;
+   if(!node?.isConnected)return;
+   refresh();
+   if(node)node.style.visibility='';
+  },130);
+ }
  // A stop gesture can veto a line before the asynchronous Interrupt hook arrives.
  // Neither this control nor its disappearance ever grants permission to show one.
  function veto(e){
@@ -192,7 +207,7 @@
   if(!dismiss)timer=setTimeout(hide,Math.max(0,expiry-performance.now()));return true;
  }
  function refresh(){
-  if(!node)return;
+  if(!node||placementTimer)return;
   const c=context();
   if(manual){paint(c);return}
   const pos=slot(c);
@@ -264,7 +279,7 @@
   hide();
   if(phase==='closing')lease=null;else count++;
   item={...line,phase};expiry=dismiss?Infinity:performance.now()+5000+(phase==='closing'&&!context().still?815:0);
-  window.addEventListener('resize',refresh);window.addEventListener('scroll',scroll,true);
+  window.addEventListener('resize',refresh);window.addEventListener('scroll',scroll,{passive:true,capture:true});
   return draw();
  }
  function visible(){

@@ -140,7 +140,9 @@
    clear();box=owner;editor=input;
    for(const copy of box.querySelectorAll(':scope > [data-sun-context]'))copy.remove();
    box.append(slot);onPlacement?.();
-   sizes.observe(box);sizes.observe(slot);sizes.observe(chip);
+   // The slot follows the full composer width. Rewrapping the draft
+   // changes the editor height but does not change the space for fields.
+   sizes.observe(slot);sizes.observe(chip);
   }
   if(epoch!==id){epoch=id;value=undefined;render()}
   return true;

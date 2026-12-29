@@ -55,6 +55,22 @@
  // Pause only that clock during bursts, so there is no jump on resuming.
  let sceneryTime=0,yieldUntil=0,sceneryUntil=0,reactionUntil=0,drawTimer=0;
  function yieldScenery(){yieldUntil=performance.now()+400}
+ // Treat continuous scrolling and key repeat as a single gesture. The app
+ // still receives every input. Only the theme waits for the final caret.
+ let pauseTimer=0,deferredCaret=false,lastInput=-Infinity;
+ function endGesture(){
+  clearTimeout(pauseTimer);pauseTimer=0;deferredCaret=false;lastInput=-Infinity;
+ }
+ function pauseMotion(edit=false){
+  if(!pauseTimer){sceneryUntil=0;companion.leave()}
+  if(edit){deferredCaret=true;pointerX=null}
+  clearTimeout(pauseTimer);
+  pauseTimer=setTimeout(()=>{
+   pauseTimer=0;
+   if(deferredCaret){deferredCaret=false;queueMini()}
+   wakeDraw();
+  },120);
+ }
  function stir(){sceneryUntil=performance.now()+3200}
  function react(ms){
   reactionUntil=Math.max(reactionUntil,performance.now()+ms);
@@ -80,6 +96,7 @@
  let interaction=options.defaults.interaction,followPointer=options.defaults.followPointer;
  let valid=false,focused=document.hasFocus(),greeted=false,engaged=false,watching=null;
  let selected=null,stopControl=null,stale=null,view=null,ready=options.sample;
+ let alternatives=[],controls=null;
  const surface='[class*="ComposerLayoutRoot"],[data-composer-surface-variant],.composer-surface-chrome';
  const sidebarRoots='.app-shell-left-panel,[data-app-shell-left-panel-appearance],[data-sidebar-navigation-root]';
  function visibleSidebarNode(node){
@@ -114,6 +131,7 @@
   if(responsive()){engaged=true;companion.wake(elapsed)}
  }
  function point(e){
+  if(pauseTimer)return;
   // Text overlays the face. Only use the pointer position, never the message.
   if(!responsive()||e.pointerType!=='mouse'||e.target.closest(protectedArea)||compose?.contains(e.target)){companion.leave();return}
   const r=pic.getBoundingClientRect();
@@ -142,7 +160,7 @@
   blink:()=>{actor?.cloudBlink(elapsed);react(400)}}));
  function clearState(keepWhisper=false){
   if(!keepWhisper)whispers.clear();
-  companion.reset(elapsed);composing=false;clearGlow();lastGlow=-Infinity;dirty=true;
+  endGesture();companion.reset(elapsed);composing=false;clearGlow();lastGlow=-Infinity;dirty=true;
   if(wasSignal&&!document.hidden){status.clearRect(signalX,signalY,signalSize,signalSize);wasSignal=false}
  }
  function sense(ime){
@@ -155,9 +173,16 @@
  function input(event){
   yieldScenery();
   if(!whispers.retained())whispers.clear();
+  const now=performance.now(),deleting=event.inputType?.startsWith('delete');
+  const rapid=event.inputType&&now-lastInput<75;
+  lastInput=now;
+  if((deleting||rapid)&&!composing&&!event.isComposing){
+   if(glow)clearGlow();
+   pauseMotion(true);return
+  }
+  trackCaret();
   if(composing||event.isComposing){sense(true);return}
   sense(false);
-  const now=performance.now();
   if(!main||!valid||!focused||!inputFeedback||busy||motion.matches||now-lastGlow<170)return;
   clearGlow();lastGlow=now;
   glow=document.createElement('span');glow.setAttribute('data-sun-input-glow','');glow.setAttribute('aria-hidden','true');
@@ -170,7 +195,7 @@
  const meter=createContextMeter(queueMiniLayout);
  let refreshChatView=()=>{},contextLayout=false,contextOn=false;
  let miniOn=options.defaults.miniDragon,miniMode=options.defaults.miniDragonPosition;
- let miniPercent=options.defaults.miniDragonPercent,pointerX=null,miniFrame=0;
+ let miniPercent=options.defaults.miniDragonPercent,pointerX=null,miniFrame=0,lastLeft=null;
  function caretX(){
   const selection=document.getSelection();
   if(!editor)return null;
@@ -241,8 +266,12 @@
      top<=rect.top&&top-width<main.getBoundingClientRect().top){pet.mount(false);mini.remove();return}
   let left=start+(end-start)*miniPercent/100;
   if(miniMode==='follow'){
-   const x=pointerX??caretX()??(start+width/2+4);
-   left=Math.max(start,Math.min(end,x-width/2));
+   // Size observers can still move the vertical seat during a burst.
+   // Reuse the last horizontal position without a fresh DOM Range.
+   const x=pointerX??(pauseTimer?null:caretX());
+   const desired=x!=null?x-width/2:pauseTimer&&lastLeft!=null?lastLeft:start+4;
+   left=Math.max(start,Math.min(end,desired));
+   lastLeft=left;
   }
   const covered=miniCovered||coversCard(left,top,width);
   // The usage row can move the composer without changing its dimensions.
@@ -264,22 +293,24 @@
  const miniEvents=new AbortController(),miniListen={capture:true,passive:true,signal:miniEvents.signal};
  function trackPointer(e){
   pet.activity(false);
-  if(miniOn&&miniMode==='follow'&&!pet.sleeping()&&compose?.contains(e.target)){pointerX=e.clientX;queueMini()}
+  if(!pauseTimer&&miniOn&&miniMode==='follow'&&!pet.sleeping()&&compose?.contains(e.target)){pointerX=e.clientX;queueMini()}
  }
  function trackCaret(){
-  if(!miniOn||miniMode!=='follow'||!editor?.contains(document.activeElement))return;
+  if(!miniOn||miniMode!=='follow'||deferredCaret||!editor?.contains(document.activeElement))return;
+  if(pauseTimer){deferredCaret=true;pointerX=null;return}
   pointerX=null;queueMini()
  }
  document.addEventListener('pointermove',trackPointer,miniListen);
  document.addEventListener('selectionchange',trackCaret,miniListen);
- document.addEventListener('input',trackCaret,miniListen);
  for(const type of ['input','compositionstart','wheel','pointerdown','keydown','click']){
   document.addEventListener(type,e=>{
    const typing=editor?.contains(e.target);
+   if(type==='wheel')pauseMotion();
+   if(typing&&type==='keydown'&&e.repeat&&!e.isComposing&&!composing)pauseMotion(true);
    if(type!=='click')pet.activity(typing&&(type==='input'||type==='compositionstart'||type==='keydown'));
    if(!valid||!miniOn)return;
-   const button=e.target.closest?.('button');
-   if(type==='click'&&button&&compose.contains(button)&&button.closest('[data-composer-trailing-controls]')){
+   const button=type==='click'&&e.target.closest?.('button');
+   if(button&&compose.contains(button)&&button.closest('[data-composer-trailing-controls]')){
     const action=icons.composerAction(button);
     if(action==='send')pet.send();
     if(action==='stop')pet.stopTurn();
@@ -290,7 +321,7 @@
   },miniListen);
  }
  document.addEventListener('scroll',e=>{
-  yieldScenery();
+  pauseMotion();
   if(!compose?.hasAttribute('data-sun-pet-seat')||nearbyCards.size||petRails.length||e.target===document||e.target.contains?.(compose))queueMiniLayout();
  },miniListen);
  document.addEventListener('load',e=>{
@@ -302,7 +333,7 @@
   editor?.removeEventListener('input',input);
   editor?.removeEventListener('compositionstart',startComposition);
   editor?.removeEventListener('compositionend',endComposition);
-  clearGlow();composing=false;editor=next;pointerX=null;queueMini();
+  clearGlow();composing=false;editor=next;pointerX=lastLeft=null;queueMini();
   editor?.addEventListener('input',input,{passive:true});
   editor?.addEventListener('compositionstart',startComposition,{passive:true});
   editor?.addEventListener('compositionend',endComposition,{passive:true});
@@ -423,12 +454,34 @@
    if(paintSpace)mark(paintBox,'data-sun-composer-space');
   }
  }
+ function usableBox(el){
+  return el.clientWidth>100&&shown(el)&&inView(el)&&!el.closest('.messaging-root')&&
+   el.querySelector(editorSelector)&&el.closest('main,[role=main],[data-app-shell-main-content-layout]');
+ }
+ function readControls(box){
+  const stops=[],sends=[];
+  for(const b of box?.querySelectorAll('[data-composer-trailing-controls] button')??[]){
+   if(!box.contains(b.closest('[data-composer-trailing-controls]'))||b.closest(editorSelector)||!shown(b)||!inView(b))continue;
+   const action=icons.composerAction(b);
+   if(action==='send')sends.push(b);
+   if(action==='stop')stops.push(b);
+  }
+  const stop=stops.length===1?stops[0]:null;
+  const active=!!(valid&&stop&&stop!==stale&&!sends.length&&
+   !stop.matches(':disabled,[aria-disabled=true],[aria-busy=true]'));
+  return {stops,sends,stop,active};
+ }
+ function controlsChanged(){
+  const live=readControls(compose);
+  return !controls||live.active!==busy||['sends','stops'].some(key=>
+   live[key].length!==controls[key].length||live[key].some((node,i)=>node!==controls[key][i]));
+ }
  function sync(){
   if(document.hidden)return;
   queueMiniLayout();
   // Only the unambiguous visible composer can own a signal. Nested layout wrappers count once.
-  const boxes=contrast.matches?[]:[...document.querySelectorAll(surface)].filter(el=>
-   el.clientWidth>100&&shown(el)&&inView(el)&&!el.closest('.messaging-root')&&el.querySelector(editorSelector)&&el.closest('main,[role=main],[data-app-shell-main-content-layout]'));
+  const surfaces=contrast.matches?[]:[...document.querySelectorAll(surface)];
+  const boxes=surfaces.filter(usableBox);
   const candidates=boxes.filter(el=>!boxes.some(inner=>inner!==el&&el.contains(inner)));
   let box=candidates.length===1?candidates[0]:null;
   let host=box?.closest('main,[role=main]')||box?.closest('[data-app-shell-main-content-layout]');
@@ -461,6 +514,8 @@
     !activeEditor.matches('[role=searchbox],[type=search]')&&!activeEditor.closest('[role=search],search');
   // Only attach composer styling and actions to the same surface we accepted for input.
   if(!unique)box=null;
+  // An inactive sibling can become visible without being remounted.
+  alternatives=box?surfaces.filter(el=>!el.contains(box)&&el.querySelector(editorSelector)):[];
   paintDuringSwap(host,box);
   const sides=host?[...document.querySelectorAll(sidebarRoots)].filter(visibleSidebarNode):[];
   const outerSides=sides.filter(side=>!sides.some(other=>other!==side&&other.contains(side)));
@@ -530,7 +585,7 @@
    }
   }
   icons.use(host,box,side);
-  if(!host){busy=false;stopControl=null;finish();return}
+  if(!host){busy=false;stopControl=controls=null;finish();return}
   const nextDark=root.matches('[data-theme=dark],.dark,[data-color-mode=dark]')||getComputedStyle(root).colorScheme==='dark';
   if(dark!==nextDark){dark=nextDark;dirty=true}
   layer.style.setProperty('--sun-art',String(backgroundPercent(backgroundLevel,customOpacity)/100));
@@ -597,17 +652,12 @@
   const column=host.querySelector('article,[data-message-author-role],[data-markdown-text-style="assistant-message"]');
   const bounds=pic.getBoundingClientRect();
   dustMargin=column&&bounds.width?Math.min(125,Math.max(0,(column.getBoundingClientRect().left-bounds.left-18)*1122/bounds.width)):0;
-  const stops=[],sends=[];
-  for(const b of box?.querySelectorAll('button')??[]){
-   if(!shown(b)||!inView(b)||b.closest(editorSelector)||!box.contains(b.closest('[data-composer-trailing-controls]')))continue;
-   const action=icons.composerAction(b);
-   if(action==='send'){sends.push(b);mark(b,'data-sun-send')}
-   if(action==='stop'){stops.push(b);mark(b,'data-sun-stop')}
-  }
-  stopControl=stops.length===1?stops[0]:null;
   if(stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))stale=null;
-  const active=!!(valid&&stopControl&&stopControl!==stale&&!sends.length&&
-   !stopControl.matches(':disabled,[aria-disabled=true],[aria-busy=true]'));
+  controls=readControls(box);
+  const {stops,sends,active}=controls;
+  for(const b of sends)mark(b,'data-sun-send');
+  for(const b of stops)mark(b,'data-sun-stop');
+  stopControl=controls.stop;
   if(active){mark(box,'data-sun-composer-busy');clearGlow();engaged=true}
   if(active&&!busy&&!whispers.retained())whispers.clear();
   const changed=busy!==active;busy=active;
@@ -624,7 +674,8 @@
   wakeDraw();
  }
  function wakeDraw(){
-  if(frame||!main||!stage.isConnected||document.hidden||drawTimer&&!dirty)return;
+  if(frame||!main||!stage.isConnected||document.hidden||drawTimer&&!dirty||
+     pauseTimer&&!dirty&&!busy&&!wasSignal)return;
   clearTimeout(drawTimer);drawTimer=0;
   frame=requestAnimationFrame(draw);
  }
@@ -640,14 +691,14 @@
  }
  function draw(t){
   frame=0;
-  if(!main||document.hidden||!stage.isConnected){previous=null;return}
+  if(!main||document.hidden||!stage.isConnected||pauseTimer&&!dirty&&!busy&&!wasSignal){previous=null;return}
   const still=motion.matches,visible=!shellPage&&!still&&backgroundLevel!=='off';
   const animate=visible&&characterMotion&&!!actor;
   const breeze=visible&&environmentMotion&&windStrength>0&&!!wind;
   const signalMoves=anchoredArt&&!still&&interaction&&characterMotion;
   // A guest may be painting continuously without mutating the host DOM.
   // Keep the scene still while it is nearby, or while a reply is running.
-  const ambient=focused&&!busy&&!nearbyCards.size&&t<sceneryUntil&&(animate||breeze);
+  const ambient=!pauseTimer&&focused&&!busy&&!nearbyCards.size&&t<sceneryUntil&&(animate||breeze);
   const hold=!ambient||t<yieldUntil;
   const dt=previous===null||still?0:Math.max(0,Math.min(120,t-previous));
   elapsed+=dt;
@@ -666,7 +717,7 @@
    wind.draw(air,{margin:dustMargin,gain:dark?.28:.68});lastWind=sceneryTime;
   }
   let quick=view.quick;
-  if(animate){
+  if(animate&&!pauseTimer){
    const pose=actor.pose(elapsed,sceneryTime);
    if(air?.hair){
     pose.hair=Math.max(-1.15,Math.min(1.15,pose.hair+.6*air.hair));
@@ -676,13 +727,13 @@
    quick||=actor.active(elapsed,pose);
    actor.drawPose(pose,fabric);moving=true;
    if(fabric)lastFabric=sceneryTime;
-  }else if(moving){actor.reset();moving=false}
+  }else if(moving&&!animate){actor.reset();moving=false}
   if(hasSignal||wasSignal)companion.paint(status,view,signalMoves?elapsed:0,dark);
   wasSignal=hasSignal;
 
   // Finish the return glance or blink before parking. Streamed text and
   // geometry notifications never extend either activity deadline.
-  const responding=animate&&(quick||t<reactionUntil||!['read','quiet','think'].includes(view.mode));
+  const responding=!pauseTimer&&animate&&(quick||t<reactionUntil||!['read','quiet','think'].includes(view.mode));
   if(!focused||!ambient&&!responding&&!(signalMoves&&hasSignal)){previous=null;return}
   if(responding&&quick)continueDraw(hold?32:16);
   else if(ambient&&hold&&!responding)continueDraw(Math.min(110,Math.max(16,yieldUntil-t)));
@@ -694,25 +745,49 @@
   if(e.type==='focus'&&focused&&document.hasFocus())return;
   focused=e.type==='focus'||(e.type!=='blur'&&document.hasFocus());
   if(document.hidden){
-   cancelDraw();cancelAnimationFrame(miniFrame);miniFrame=0;pointerX=null;pet.mount(false);mini.remove();
+   cancelDraw();cancelGeometry();cancelAnimationFrame(miniFrame);miniFrame=0;pointerX=null;pet.mount(false);mini.remove();
   }
   suspendClock();clearState(options.privateOutput&&!document.hidden);sync();
  }
  function navigate(){
   stale=stopControl||stale;clearState();sync();
  }
- // Coalesce mutations from one native render. Do not watch streamed text.
- let syncFrame=0;
+ // Editor autosizing and moving footers can write styles on every key
+ // or scroll tick. Check the live geometry locally, then reconcile once.
+ // A structural/ownership change always takes the full path immediately.
+ let syncFrame=0,geometryFrame=0,settleSync=0;
+ function cancelGeometry(){
+  cancelAnimationFrame(geometryFrame);geometryFrame=0;
+  clearTimeout(settleSync);settleSync=0;
+ }
  function scheduleSync(){
+  cancelGeometry();
   if(!syncFrame&&!document.hidden)syncFrame=requestAnimationFrame(()=>{
    syncFrame=0;
    if(!document.hidden){sync();fonts.sync()}
+  });
+ }
+ function scheduleGeometry(){
+  if(syncFrame||document.hidden)return;
+  clearTimeout(settleSync);settleSync=setTimeout(scheduleSync,160);
+  if(!geometryFrame)geometryFrame=requestAnimationFrame(()=>{
+   geometryFrame=0;
+   if(document.hidden)return;
+   if(!valid||!main?.isConnected||!main.contains(compose)||!compose.contains(editor)||
+      !compose.matches(surface)||compose.closest('.messaging-root')||!editor.matches(editorSelector)||
+      main.clientHeight<280||compose.clientWidth<=100||!shown(compose)||!inView(compose)||
+      !shown(editor)||!inView(editor)||alternatives.some(usableBox)||
+      [...compose.querySelectorAll(editorSelector)].some(el=>el!==editor&&shown(el))||controlsChanged()){
+    cancelGeometry();sync();fonts.sync();return
+   }
+   if(!compose.hasAttribute('data-sun-pet-seat')||petRails.length||nearbyCards.size)queueMiniLayout();
   });
  }
  const regions=[surface,petTargets,sidebarRoots,current,shellWorkspace,shellContent,messenger,
   '[id^=appearance-]','[data-settings-search-entry^=appearance-]',
   '[data-composer-leading-controls]','[data-composer-trailing-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
+ const toolbarAttributes=new Set(['class','style','title','aria-label','aria-labelledby','data-tooltip','aria-disabled','aria-busy','disabled']);
  const observer=new MutationObserver(records=>{
   let deferred=false;
   for(const r of records){
@@ -729,6 +804,15 @@
    if(chartPaint)continue;
    if(r.type==='attributes'){
     if(petRows.includes(target)&&!target.matches(petTargets)){scheduleSync();return}
+    if(valid){
+     const layout=r.attributeName==='style'||r.attributeName==='class';
+     const toolbar=toolbarAttributes.has(r.attributeName)&&compose.contains(target)&&
+      !editor.contains(target)&&!target.matches(surface+','+editorSelector+','+petTargets);
+     if(toolbar||layout&&(target===editor||target===compose||compose.contains(target)&&target.matches(editorSelector)||main.contains(target)&&
+        (target.contains(compose)||target.matches(threadScroll))||alternatives.some(el=>target.contains(el)))){
+      scheduleGeometry();continue
+     }
+    }
     if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&
        (petRails.some(row=>target.contains(row))||nearbyCards.has(target)))queueMiniLayout();
     // The app resizes / hides the active column via inline styles. Also
@@ -808,8 +892,8 @@
   window.removeEventListener('blur',resume);window.removeEventListener('focus',resume);
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
-  window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);
-  clearTimeout(paintTimer);clearInterval(timer);cancelDraw();size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
+  window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);cancelGeometry();
+  clearTimeout(paintTimer);clearInterval(timer);endGesture();cancelDraw();size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
   useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};
