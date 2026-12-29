@@ -212,6 +212,10 @@ html[data-sun-dark] [data-sun-context-tip]::first-line{color:#b9ddff}
   [data-markdown-file-preview],[data-code-block-preview],[data-plugin-impression-id],
   [data-mcp-app-scroll-host]:not(.thread-scroll-container)
  ){
+  /* Keep shifts above a dense code or math block from invalidating
+     its entire paint order. Isolation preserves overflow and text selection. */
+  :scope [data-code-block] > pre[data-code-block-source]:has(> code:only-child),
+  :scope .markdown > p:has(> .katex){isolation:isolate}
   :scope :where([data-message-author-role=assistant],[data-markdown-text-style=assistant-message],
    [data-turn-key] .markdown,[data-final-response] .markdown){
    /* Keep the rightmost tags explicit so streamed spans and SVG nodes

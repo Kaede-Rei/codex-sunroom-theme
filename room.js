@@ -82,23 +82,27 @@
  let backgroundLevel=options.defaults.backgroundLevel,inputFeedback=options.defaults.inputFeedback;
  let composing=false,glow,glowTimer,lastGlow=-Infinity;
  let marks=new Map(),next=new Map(),frame=0,dirty=true,clock='';
- function mark(n,k,v=''){
+ function mark(n,k,v='',set=next){
   if(!n)return;
-  let keys=next.get(n);if(!keys)next.set(n,keys=new Set());keys.add(k);
+  let keys=set.get(n);if(!keys)set.set(n,keys=new Set());keys.add(k);
   if(n.getAttribute(k)!==v)n.setAttribute(k,v);
  }
+ function reconcile(oldMarks,newMarks){
+  for(const [node,keys] of oldMarks)for(const key of keys)if(!newMarks.get(node)?.has(key))node.removeAttribute(key);
+  return newMarks;
+ }
  function finish(){
-  for(const [node,keys] of marks)for(const key of keys)if(!next.get(node)?.has(key))node.removeAttribute(key);
-  marks=next;next=new Map();
+  marks=reconcile(marks,next);next=new Map();
  }
  function clearGlow(){clearTimeout(glowTimer);glow?.remove();glow=null}
  const companion=createCompanion(actor);
  let interaction=options.defaults.interaction,followPointer=options.defaults.followPointer;
  let valid=false,focused=document.hasFocus(),greeted=false,engaged=false,watching=null;
  let selected=null,stopControl=null,stale=null,view=null,ready=options.sample;
- let alternatives=[],controls=null;
+ let alternatives=[],actionMarks=new Map();
  const surface='[class*="ComposerLayoutRoot"],[data-composer-surface-variant],.composer-surface-chrome';
- const sidebarRoots='.app-shell-left-panel,[data-app-shell-left-panel-appearance],[data-sidebar-navigation-root]';
+ const sidebarSelectors=['.app-shell-left-panel','[data-app-shell-left-panel-appearance]','[data-sidebar-navigation-root]'];
+ const sidebarRoots=sidebarSelectors.join(',');
  function visibleSidebarNode(node){
   return !node.closest(layoutHidden+',main,[role=main],'+protectedArea)&&node.checkVisibility({visibilityProperty:true})&&inView(node);
  }
@@ -211,25 +215,46 @@
  }
  // Only native controls attached to this composer can move the pet. Never
  // inspect message text or use a fixed height for a wrapping request card.
- const petControls='[data-composer-utility-rail],[data-composer-request-card],[data-codex-composer-request-navigation],[class~="@container/request-card"]';
+ const railSelectors=['[data-composer-utility-rail]','[data-composer-request-card]','[data-codex-composer-request-navigation]','.'+CSS.escape('@container/request-card')];
+ const petControls=railSelectors.join(',');
  // A visualization may be retained, moved or resized without changing the composer.
  // Use the outer host bounds only, including in the non-retained inline renderer.
  const frameAttrs=['data-visualization-frame-anchor','data-visualization-thread-frame','data-visualization-content-bounds'];
- const petFrames=frameAttrs.map(name=>'['+name+']').join(',')+',[data-wide-markdown-block-kind=visualization]';
+ const frameSelectors=[...frameAttrs.map(name=>'['+name+']'),'[data-wide-markdown-block-kind=visualization]'];
+ const petFrames=frameSelectors.join(',');
  const petTargets=petControls+','+petFrames;
  const canAnchor=CSS.supports('top:anchor(--sun-seat top)');
- let petRows=[],petRails=[],landing=null,miniCovered=false;
+ let petRails=[],landing=null,miniCovered=false;
+ const cards=new Set();
  // Observe the outer host, never the frame document. Offscreen history
  // should not incur a geometry read for each pointer or scroll event.
  const nearbyCards=new Set();
  const cardVisibility=new IntersectionObserver(entries=>{
   for(const e of entries){
-   if(e.isIntersecting&&petRows.includes(e.target)){
+   if(e.isIntersecting&&cards.has(e.target)){
     nearbyCards.add(e.target);composerSize.observe(e.target);
    }else if(nearbyCards.delete(e.target))composerSize.unobserve(e.target);
   }
   queueMiniLayout();
  },{rootMargin:'100px 0px',scrollMargin:'100px 0px'});
+ // Frame mounts are independent of composer discovery. A single attribute
+ // lookup can skip large subtrees of code/math in Chromium. Preserve the
+ // observers for unchanged hosts, especially the ones already offscreen.
+ function syncCards(host,box){
+  const scope=box?.closest('[data-app-shell-active-page]')||host;
+  const current=new Set();
+  if(scope&&box)for(const selector of frameSelectors){
+   for(const row of scope.querySelectorAll(selector)){
+    if(host.contains(row)&&!row.contains(box)&&!row.parentElement.closest(petFrames))current.add(row);
+   }
+  }
+  for(const row of cards)if(!current.has(row)){
+   cards.delete(row);cardVisibility.unobserve(row);nearbyCards.delete(row);composerSize.unobserve(row);
+  }
+  for(const row of current)if(!cards.has(row)){
+   cards.add(row);nearbyCards.add(row);cardVisibility.observe(row);
+  }
+ }
  function coversCard(left,top,width){
   for(const node of nearbyCards){
    const r=node.getBoundingClientRect();
@@ -471,10 +496,21 @@
    !stop.matches(':disabled,[aria-disabled=true],[aria-busy=true]'));
   return {stops,sends,stop,active};
  }
- function controlsChanged(){
+ // Native toolbar nodes can be replaced on every edit. Keep their marks
+ // independent of the page so an equivalent button never remounts the room.
+ function paintControls({sends,stops,stop}){
+  const buttons=new Map();
+  for(const b of sends)mark(b,'data-sun-send','',buttons);
+  for(const b of stops)mark(b,'data-sun-stop','',buttons);
+  actionMarks=reconcile(actionMarks,buttons);
+  stopControl=stop;
+ }
+ function syncControls(){
   const live=readControls(compose);
-  return !controls||live.active!==busy||['sends','stops'].some(key=>
-   live[key].length!==controls[key].length||live[key].some((node,i)=>node!==controls[key][i]));
+  // Recheck chat and signal ownership on real state changes.
+  if(live.active!==busy||stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))return false;
+  paintControls(live);
+  return true;
  }
  function sync(){
   if(document.hidden)return;
@@ -506,7 +542,7 @@
   }
   const editors=host&&box?[...box.querySelectorAll(editorSelector)].filter(shown):[];
   const activeEditor=editors.length===1?editors[0]:null;
-  const selection=document.querySelector(current);
+  const selection=[...document.querySelectorAll('[aria-current=page]')].find(el=>el.matches(current))||null;
   const changedPage=selected!==selection;
   if(box!==compose)stale=null;
   else if(changedPage&&stopControl)stale=stopControl;
@@ -517,7 +553,7 @@
   // An inactive sibling can become visible without being remounted.
   alternatives=box?surfaces.filter(el=>!el.contains(box)&&el.querySelector(editorSelector)):[];
   paintDuringSwap(host,box);
-  const sides=host?[...document.querySelectorAll(sidebarRoots)].filter(visibleSidebarNode):[];
+  const sides=host?[...new Set(sidebarSelectors.flatMap(s=>[...document.querySelectorAll(s)]))].filter(visibleSidebarNode):[];
   const outerSides=sides.filter(side=>!sides.some(other=>other!==side&&other.contains(side)));
   const side=outerSides.length===1?outerSides[0]:null;
   const sideHints=host&&!side?[...document.querySelectorAll('[data-sidebar-destination],[data-app-action-sidebar-thread-id]')]
@@ -544,22 +580,15 @@
   contextLayout=canMeasure;
   if(contextChanged&&!contextLayout)meter.clear();
   // Keep pointer/caret tracking independent of control discovery and layout.
-  miniCovered=!!(miniOn&&box&&document.querySelector('dialog[open],[aria-modal=true]'));
+  miniCovered=!!(miniOn&&box&&(document.querySelector('dialog[open]')||document.querySelector('[aria-modal=true]')));
   const scope=box?.closest('[data-app-shell-active-page]')||host;
-  const rows=box&&scope?[...scope.querySelectorAll(miniOn?petTargets:petFrames)].filter(n=>
-   host.contains(n)&&!n.contains(box)&&!n.parentElement.closest(petFrames)):[];
-  if(box!==compose||rows.length!==petRows.length||rows.some((row,i)=>row!==petRows[i])){
-   composerSize.disconnect();
-   if(box)composerSize.observe(box);
-   petRows=rows;petRails=rows.filter(n=>n.matches(petControls));
-   cardVisibility.disconnect();nearbyCards.clear();
-   for(const row of petRows){
-    if(row.matches(petFrames)){
-     // Check clearance conservatively until the first intersection result.
-     nearbyCards.add(row);cardVisibility.observe(row);
-    }else composerSize.observe(row);
-   }
-  }
+  const rails=miniOn&&box&&scope?[...new Set(railSelectors.flatMap(s=>[...scope.querySelectorAll(s)]))].filter(n=>
+   host.contains(n)&&!n.contains(box)&&!n.parentElement.closest(petFrames)&&!n.matches(petFrames)):[];
+  if(box!==compose){if(compose)composerSize.unobserve(compose);if(box)composerSize.observe(box)}
+  for(const rail of petRails)if(!rails.includes(rail))composerSize.unobserve(rail);
+  for(const rail of rails)if(!petRails.includes(rail))composerSize.observe(rail);
+  petRails=rails;
+  syncCards(host,box);
   selected=selection;compose=box;valid=unique;
   shellPage=page;
   useEditor(valid?activeEditor:null);
@@ -585,7 +614,7 @@
    }
   }
   icons.use(host,box,side);
-  if(!host){busy=false;stopControl=controls=null;finish();return}
+  if(!host){busy=false;paintControls(readControls(null));finish();return}
   const nextDark=root.matches('[data-theme=dark],.dark,[data-color-mode=dark]')||getComputedStyle(root).colorScheme==='dark';
   if(dark!==nextDark){dark=nextDark;dirty=true}
   layer.style.setProperty('--sun-art',String(backgroundPercent(backgroundLevel,customOpacity)/100));
@@ -653,11 +682,9 @@
   const bounds=pic.getBoundingClientRect();
   dustMargin=column&&bounds.width?Math.min(125,Math.max(0,(column.getBoundingClientRect().left-bounds.left-18)*1122/bounds.width)):0;
   if(stale&&(!stale.isConnected||icons.composerAction(stale)!=='stop'))stale=null;
-  controls=readControls(box);
-  const {stops,sends,active}=controls;
-  for(const b of sends)mark(b,'data-sun-send');
-  for(const b of stops)mark(b,'data-sun-stop');
-  stopControl=controls.stop;
+  const controls=readControls(box);
+  const {stops,active}=controls;
+  paintControls(controls);
   if(active){mark(box,'data-sun-composer-busy');clearGlow();engaged=true}
   if(active&&!busy&&!whispers.retained())whispers.clear();
   const changed=busy!==active;busy=active;
@@ -753,11 +780,11 @@
   stale=stopControl||stale;clearState();sync();
  }
  // Editor autosizing and moving footers can write styles on every key
- // or scroll tick. Check the live geometry locally, then reconcile once.
+ // or scroll tick. Only an outer shell change needs a trailing page check.
  // A structural/ownership change always takes the full path immediately.
- let syncFrame=0,geometryFrame=0,settleSync=0;
+ let syncFrame=0,geometryFrame=0,settleSync=0,cardsChanged=false;
  function cancelGeometry(){
-  cancelAnimationFrame(geometryFrame);geometryFrame=0;
+  cancelAnimationFrame(geometryFrame);geometryFrame=0;cardsChanged=false;
   clearTimeout(settleSync);settleSync=0;
  }
  function scheduleSync(){
@@ -767,9 +794,9 @@
    if(!document.hidden){sync();fonts.sync()}
   });
  }
- function scheduleGeometry(){
+ function scheduleGeometry(shell=false){
   if(syncFrame||document.hidden)return;
-  clearTimeout(settleSync);settleSync=setTimeout(scheduleSync,160);
+  if(shell||settleSync){clearTimeout(settleSync);settleSync=setTimeout(scheduleSync,160)}
   if(!geometryFrame)geometryFrame=requestAnimationFrame(()=>{
    geometryFrame=0;
    if(document.hidden)return;
@@ -777,16 +804,28 @@
       !compose.matches(surface)||compose.closest('.messaging-root')||!editor.matches(editorSelector)||
       main.clientHeight<280||compose.clientWidth<=100||!shown(compose)||!inView(compose)||
       !shown(editor)||!inView(editor)||alternatives.some(usableBox)||
-      [...compose.querySelectorAll(editorSelector)].some(el=>el!==editor&&shown(el))||controlsChanged()){
+      [...compose.querySelectorAll(editorSelector)].some(el=>el!==editor&&shown(el))||!syncControls()){
     cancelGeometry();sync();fonts.sync();return
    }
-   if(!compose.hasAttribute('data-sun-pet-seat')||petRails.length||nearbyCards.size)queueMiniLayout();
+   const updateCards=cardsChanged;cardsChanged=false;
+   if(updateCards)syncCards(main,compose);
+   if(updateCards||!compose.hasAttribute('data-sun-pet-seat')||petRails.length||nearbyCards.size)queueMiniLayout();
   });
  }
- const regions=[surface,petTargets,sidebarRoots,current,shellWorkspace,shellContent,messenger,
+ const regions=[surface,petControls,sidebarRoots,current,shellWorkspace,shellContent,messenger,
   '[id^=appearance-]','[data-settings-search-entry^=appearance-]',
-  '[data-composer-leading-controls]','[data-composer-trailing-controls]',
+  '[data-composer-leading-controls]',
   '[data-app-action-sidebar-thread-active]',threadScroll,editorSelector,'[aria-modal=true]','dialog'].join(',');
+ // Transcript turns are excluded from composer and rail ownership. While
+ // virtualizing a turn, still notice global modal overlays and check cards
+ // separately. The private output guard independently checks chat identity.
+ const turnRoot='[data-message-author-role],[data-turn-key],[data-final-response]';
+ function containsRegion(node,inTurn){
+  if(node.matches(regions))return true;
+  if(!node.childElementCount)return false;
+  if(inTurn||node.matches(turnRoot))return node.querySelector('dialog')||node.querySelector('[aria-modal=true]');
+  return node.querySelector(regions);
+ }
  const toolbarAttributes=new Set(['class','style','title','aria-label','aria-labelledby','data-tooltip','aria-disabled','aria-busy','disabled']);
  const observer=new MutationObserver(records=>{
   let deferred=false;
@@ -803,18 +842,27 @@
    }
    if(chartPaint)continue;
    if(r.type==='attributes'){
-    if(petRows.includes(target)&&!target.matches(petTargets)){scheduleSync();return}
+    if(petRails.includes(target)&&!target.matches(petControls)){scheduleSync();return}
+    if(frameAttrs.includes(r.attributeName)||r.attributeName==='data-wide-markdown-block-kind'){
+     if(!valid){scheduleSync();return}
+     if(cards.has(target)||target.matches(petFrames)){cardsChanged=true;scheduleGeometry()}
+     continue
+    }
+    if(nearbyCards.has(target))queueMiniLayout();
     if(valid){
      const layout=r.attributeName==='style'||r.attributeName==='class';
-     const toolbar=toolbarAttributes.has(r.attributeName)&&compose.contains(target)&&
+     const toolbar=(toolbarAttributes.has(r.attributeName)||
+      (r.attributeName==='aria-hidden'||r.attributeName==='hidden')&&target.closest('[data-composer-trailing-controls]'))&&compose.contains(target)&&
       !editor.contains(target)&&!target.matches(surface+','+editorSelector+','+petTargets);
      if(toolbar||layout&&(target===editor||target===compose||compose.contains(target)&&target.matches(editorSelector)||main.contains(target)&&
         (target.contains(compose)||target.matches(threadScroll))||alternatives.some(el=>target.contains(el)))){
-      scheduleGeometry();continue
+      const shell=!compose.contains(target)&&!target.matches(threadScroll)&&
+       !target.closest('[data-thread-scroll-footer],[data-thread-composer-backdrop]');
+      scheduleGeometry(shell);continue
      }
     }
     if((r.attributeName==='style'||r.attributeName==='data-composer-rail-placement')&&
-       (petRails.some(row=>target.contains(row))||nearbyCards.has(target)))queueMiniLayout();
+       petRails.some(row=>target.contains(row)))queueMiniLayout();
     // The app resizes / hides the active column via inline styles. Also
     // catch a hidden ancestor becoming visible after ownership was released.
     if(r.attributeName==='style'&&target!==editor&&!target.contains(compose)&&
@@ -829,11 +877,25 @@
        r.attributeName==='aria-current'||r.attributeName==='aria-modal'||r.attributeName==='data-app-action-sidebar-thread-active'){
      scheduleSync();return
     }
-   }else if([...r.removedNodes].some(n=>!n.isConnected&&n.matches?.('[data-sun-fonts]'))||
-      (main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)||
-      [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sun-icon],[data-sun-input-glow],[data-sun-context],[data-sun-fonts]')&&
-       (n.matches(regions)||n.childElementCount&&n.querySelector(regions)||compose?.contains(target)&&!editor?.contains(target)&&
-        (n.matches('button')||n.childElementCount&&n.querySelector('button'))))){scheduleSync();return}
+   }else{
+    if((main&&!main.isConnected)||(compose&&!compose.isConnected)||(editor&&!editor.isConnected)){
+     scheduleSync();return
+    }
+    const inControls=valid&&compose.contains(target)&&!editor.contains(target);
+    const inTurn=target.closest?.(turnRoot);
+    for(const nodes of [r.addedNodes,r.removedNodes])for(const n of nodes){
+     if(n.nodeType!==1)continue;
+     if(!n.isConnected&&n.matches('[data-sun-fonts]')){scheduleSync();return}
+     if(n.matches('[data-sun-icon],[data-sun-input-glow],[data-sun-context],[data-sun-fonts]'))continue;
+     if(containsRegion(n,inTurn)){scheduleSync();return}
+     if(!cardsChanged&&(n.matches(petFrames)||n.childElementCount&&frameSelectors.some(s=>n.querySelector(s)))){
+      if(!valid){scheduleSync();return}
+      cardsChanged=true;scheduleGeometry();
+     }
+     if(inControls&&(n.matches('button,[data-composer-trailing-controls]')||
+        n.childElementCount&&n.querySelector('button,[data-composer-trailing-controls]')))scheduleGeometry();
+    }
+   }
   }
  });
  let testComposer=()=>['请从本地聊天内打开设置。','Open settings from a local chat.'];
@@ -893,9 +955,9 @@
   window.navigation?.removeEventListener('currententrychange',navigate);
   document.removeEventListener('visibilitychange',resume);
   window.removeEventListener("resize",scheduleSync);cancelAnimationFrame(syncFrame);cancelGeometry();
-  clearTimeout(paintTimer);clearInterval(timer);endGesture();cancelDraw();size.disconnect();composerSize.disconnect();cardVisibility.disconnect();nearbyCards.clear();motion.removeEventListener('change',reset);
+  clearTimeout(paintTimer);clearInterval(timer);endGesture();cancelDraw();size.disconnect();composerSize.disconnect();cardVisibility.disconnect();cards.clear();nearbyCards.clear();motion.removeEventListener('change',reset);
   contrast.removeEventListener('change',reset);
-  useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
+  useEditor(null);miniEvents.abort();cancelAnimationFrame(miniFrame);pet.mount(false);mini.remove();stage.remove();paintControls(readControls(null));finish();style.remove();endFade();release(art);original?.close();delete globalThis.sunroom
  }};
  if(options.privateOutput){
   // Only the launcher's isolated-world object handle receives this port.

@@ -4,7 +4,7 @@
  const glyph={none:'',heart:'♡',star:'✧',smile:'◡̈'};
  let flight=null,shared=false,dismiss=null,animateArrival=true,placementTimer=0;
  function hide(){
-  clearTimeout(placementTimer);placementTimer=0;
+  clearTimeout(placementTimer);placementTimer=0;forgetCandidates();
   if(!lease)stopWatch(false);
   flight?.cancel();flight=null;
   clearTimeout(timer);clearTimeout(fade);
@@ -62,6 +62,43 @@
   stopWatch(true);window.addEventListener('pagehide',clear);if(!dismiss)limit=setTimeout(clear,600000);
   return lease=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
  }
+ // Keep the same collision boundaries on long chats without matching
+ // a large selector list against every span. Deduplicate nested roles and
+ // message markers, then check geometry only once per candidate.
+ const roles='[role=alert],[role=status],[role=menu],[role=dialog]';
+ const obstacles=['[data-app-shell-page-header]','[data-sun-composer]','pre','code','table','button',
+  '[data-whisper-avoid]','[data-user-message-bubble]','input','textarea','[contenteditable=true]','video','iframe'];
+ const messages=['[data-turn-key]','[data-message-author-role]','[data-final-response]','.markdown'];
+ const turns=messages.join(',');
+ const hard=['header > *','header:not(:has(*))',...obstacles,roles,'canvas:not([data-sun-decor] canvas)'].join(',');
+ // Cache only membership while a retained cloud is on screen. Geometry is
+ // always live. Stop observing on the first possible membership change.
+ let cachedMain=null,cachedCandidates=null;
+ const invalidation=new MutationObserver(forgetCandidates);
+ function forgetCandidates(){
+  invalidation.disconnect();cachedMain=cachedCandidates=null;
+ }
+ function candidates(main){
+  if(main===cachedMain&&!invalidation.takeRecords().length)return cachedCandidates;
+  forgetCandidates();
+  const result=new Set();
+  for(const el of main.querySelectorAll('header')){
+   if(!el.childElementCount)result.add(el);
+   else for(const child of el.children)result.add(child);
+  }
+  for(const selector of [...obstacles,...messages]){
+   for(const el of main.querySelectorAll(selector))result.add(el);
+  }
+  for(const el of main.querySelectorAll('[role]'))if(el.matches(roles))result.add(el);
+  for(const el of main.querySelectorAll('canvas'))if(!el.closest('[data-sun-decor]'))result.add(el);
+  if(dismiss){
+   cachedMain=main;cachedCandidates=result;
+   invalidation.observe(main,{subtree:true,childList:true,attributes:true,attributeFilter:[
+    'class','role','contenteditable','data-app-shell-page-header','data-sun-composer','data-sun-decor',
+    'data-whisper-avoid','data-user-message-bubble','data-turn-key','data-message-author-role','data-final-response']});
+  }
+  return result;
+ }
  function slot(c){
   const r=c.pic.getBoundingClientRect(),m=c.main.getBoundingClientRect();
   if(c.level==='off'||!r.width||m.width<690)return null;
@@ -73,10 +110,8 @@
   const haloX=x(c.ring.x),haloY=y(c.ring.y);
   const lift=Math.min(10,Math.max(0,haloY-Math.max(0,m.top)-15));
   if(top<ceiling||top+86>floor)return null;
-  const hard='header > *,header:not(:has(*)),[data-app-shell-page-header],[data-sun-composer],pre,code,table,button,[role=alert],[role=status],[role=menu],[role=dialog],[data-whisper-avoid],[data-user-message-bubble],input,textarea,[contenteditable=true],video,iframe,canvas:not([data-sun-decor] canvas)';
-  const turns='[data-turn-key],[data-message-author-role],[data-final-response],.markdown';
   const fixed=[],rows=[];
-  for(const el of c.main.querySelectorAll(hard+','+turns)){
+  for(const el of candidates(c.main)){
    const b=el.getBoundingClientRect();
    if(!b.width||!b.height||b.top>=floor+6||b.bottom<ceiling-40||
       !el.checkVisibility({visibilityProperty:true,opacityProperty:true})||el.closest('details:not([open]) nav'))continue;
@@ -212,6 +247,9 @@
   if(manual){paint(c);return}
   const pos=slot(c);
   if(!pos){note();return}
+  position(c,pos);
+ }
+ function position(c,pos){
   const key=[pos.left,pos.top,pos.width,pos.mirror].join('/');
   if(flight&&(!pos.fly||lastSize!==key)){flight.cancel();flight=null}
   if(lastSize!==key){
@@ -243,9 +281,13 @@
   const text=box.querySelector('p'),star=document.createElement('i');
   text.textContent=item.text;box.querySelector('em').textContent=glyph[item.decoration]||'';
   root.append(box,star);
-  if(inline){Object.assign(host.style,{position:'relative',display:'block',width:'100%',maxWidth:'246px',margin:'0 auto'});anchor.before(host)}
-  else document.body.append(host);
-  refresh();
+  if(inline){
+   forgetCandidates();
+   Object.assign(host.style,{position:'relative',display:'block',width:'100%',maxWidth:'246px',margin:'0 auto'});
+   anchor.before(host);paint(c);
+  }else{
+   document.body.append(host);position(c,pos);
+  }
   if(node!==host)return !!entry;
   const width=host.getBoundingClientRect().width;
   const size=Math.min(16,Math.floor((width-36)/Math.max(7,Math.ceil(item.text.length/2))));
